@@ -1,3 +1,4 @@
+from django.db import transaction
 from django.http import FileResponse, Http404
 from datetime import datetime
 from rest_framework import viewsets, permissions, status
@@ -647,6 +648,7 @@ class FactoryTabRecordViewSet(viewsets.ModelViewSet):
     required_permission = "factory-tabs.view"
     action_permissions = {
         "create": "factory-tabs.create",
+        "bulk_create": "factory-tabs.create",
         "update": "factory-tabs.edit",
         "partial_update": "factory-tabs.edit",
         "destroy": "factory-tabs.delete",
@@ -667,30 +669,50 @@ class FactoryTabRecordViewSet(viewsets.ModelViewSet):
             qs = qs.filter(tab__factory=factory)
         return qs
 
-    def _make_record(self, request):
-        data = request.data
-        tab_id = data.get("tab") or data.get("tab_id")
-        if isinstance(tab_id, dict):
-            tab_id = tab_id.get("id")
-        if not tab_id:
-            raise ValueError("تب (tab) الزامی است.")
-        tab = _get_scoped_tab(request, tab_id)
+    def _prepare_record_fields(
+        self,
+        tab,
+        data,
+        request=None,
+        lines_by_id=None,
+        contractors_by_id=None,
+        batch_cache=None,
+    ):
+        from .factory_tabs import (
+            build_cross_context,
+            validate_and_compute as _vtc,
+            validate_linked_records as _validate_linked,
+        )
+
+        if not isinstance(data, dict):
+            raise ValueError("ساختار ردیف باید یک شیء باشد.")
 
         line = None
-        line_mode = getattr(tab, "line_mode", "required" if getattr(tab, "require_line", True) else "optional")
+        line_mode = getattr(
+            tab,
+            "line_mode",
+            "required" if getattr(tab, "require_line", True) else "optional",
+        )
         line_id = data.get("line_id") or data.get("line")
         if isinstance(line_id, dict):
             line_id = line_id.get("id")
         if line_mode == "disabled":
             line = None
         elif line_id:
-            line = _get_scoped_line(request, line_id)
-            if line.factory_id != tab.factory_id:
-                raise ValueError("خط تولید باید متعلق به کارخانه‌ی همین تب باشد.")
+            if lines_by_id is not None:
+                try:
+                    lid = int(line_id)
+                except (TypeError, ValueError):
+                    raise ValueError("شناسه خط تولید نامعتبر است.")
+                line = lines_by_id.get(lid)
+                if line is None:
+                    raise ValueError("خط تولید باید متعلق به کارخانه‌ی همین تب باشد.")
+            else:
+                line = _get_scoped_line(request, line_id)
+                if line.factory_id != tab.factory_id:
+                    raise ValueError("خط تولید باید متعلق به کارخانه‌ی همین تب باشد.")
         elif line_mode == "required":
             raise ValueError("انتخاب خط تولید برای این تب الزامی است.")
-
-        from datetime import datetime
 
         raw_from = data.get("date_from") or data.get("date")
         raw_to = data.get("date_to") or data.get("date")
@@ -705,7 +727,11 @@ class FactoryTabRecordViewSet(viewsets.ModelViewSet):
             raise ValueError("تاریخ پایان بازه نمی‌تواند قبل از شروع باشد.")
 
         hour = None
-        hour_mode = getattr(tab, "hour_mode", "required" if getattr(tab, "record_type", "range") == "daily" else "disabled")
+        hour_mode = getattr(
+            tab,
+            "hour_mode",
+            "required" if getattr(tab, "record_type", "range") == "daily" else "disabled",
+        )
         if hour_mode != "disabled":
             raw_hour = data.get("hour")
             if not raw_hour and hour_mode == "required":
@@ -720,38 +746,187 @@ class FactoryTabRecordViewSet(viewsets.ModelViewSet):
             date_from = date_to = date_from
 
         contractor = None
-        contractor_mode = getattr(tab, "contractor_mode", "required" if getattr(tab, "contractor_required", False) else "optional")
+        contractor_mode = getattr(
+            tab,
+            "contractor_mode",
+            "required" if getattr(tab, "contractor_required", False) else "optional",
+        )
         contractor_id = data.get("contractor_id") or data.get("contractor")
         if isinstance(contractor_id, dict):
             contractor_id = contractor_id.get("id")
         if contractor_mode == "disabled":
             contractor = None
         elif contractor_id:
-            contractor = Contractor.objects.filter(
-                pk=contractor_id, factory=tab.factory_id
-            ).first()
+            if contractors_by_id is not None:
+                try:
+                    cid = int(contractor_id)
+                except (TypeError, ValueError):
+                    raise ValueError("شناسه پیمانکار نامعتبر است.")
+                contractor = contractors_by_id.get(cid)
+            else:
+                contractor = Contractor.objects.filter(
+                    pk=contractor_id, factory=tab.factory_id
+                ).first()
             if contractor is None:
-                raise ValueError(
-                    "پیمانکار انتخاب‌شده متعلق به کارخانه‌ی همین تب نیست."
-                )
+                raise ValueError("پیمانکار انتخاب‌شده متعلق به کارخانه‌ی همین تب نیست.")
         elif contractor_mode == "required":
             raise ValueError("انتخاب پیمانکار برای این تب الزامی است.")
 
-        from .factory_tabs import (
-            build_cross_context,
-            validate_linked_records as _validate_linked,
-        )
-        from .factory_tabs import validate_and_compute as _vtc
-
-        raw_linked = request.data.get("linked_records")
+        raw_linked = data.get("linked_records")
         if raw_linked is None:
-            raw_linked = request.data.get("linked")
-        linked_records = _validate_linked(tab, raw_linked)
-        cross_ctx = build_cross_context(
-            tab, date_from, date_to, line, linked_records=linked_records
+            raw_linked = data.get("linked")
+        norm_map = batch_cache["other_tab_map"] if batch_cache is not None else None
+        linked_records = _validate_linked(tab, raw_linked, norm_map=norm_map)
+
+        if batch_cache is not None and not batch_cache["uses_direct_cross"]:
+            cross_ctx = {}
+        elif batch_cache is not None:
+            cache_key = (
+                date_from,
+                date_to,
+                getattr(line, "id", None),
+                tuple(sorted(linked_records.items())),
+            )
+            cross_ctx_cache = batch_cache["cross_ctx_cache"]
+            if cache_key not in cross_ctx_cache:
+                cross_ctx_cache[cache_key] = build_cross_context(
+                    tab, date_from, date_to, line, linked_records=linked_records
+                )
+            cross_ctx = cross_ctx_cache[cache_key]
+        else:
+            cross_ctx = build_cross_context(
+                tab, date_from, date_to, line, linked_records=linked_records
+            )
+
+        inputs, outputs = _vtc(
+            tab,
+            data,
+            line=line,
+            cross_ctx=cross_ctx,
+            contractor=contractor,
+            date_from=date_from,
+            date_to=date_to,
+            hour=hour,
+            batch_cache=batch_cache,
         )
-        inputs, outputs = _vtc(tab, data, line=line, cross_ctx=cross_ctx)
+        return line, contractor, date_from, date_to, hour, inputs, outputs, linked_records
+
+    def _make_record(self, request):
+        data = request.data
+        tab_id = data.get("tab") or data.get("tab_id")
+        if isinstance(tab_id, dict):
+            tab_id = tab_id.get("id")
+        if not tab_id:
+            raise ValueError("تب (tab) الزامی است.")
+        tab = _get_scoped_tab(request, tab_id)
+        (
+            line,
+            contractor,
+            date_from,
+            date_to,
+            hour,
+            inputs,
+            outputs,
+            linked_records,
+        ) = self._prepare_record_fields(tab, data, request=request)
         return tab, line, contractor, date_from, date_to, hour, inputs, outputs, linked_records
+
+    @action(detail=False, methods=["post"], url_path="bulk")
+    def bulk_create(self, request):
+        """ثبت دسته‌ای سریع رکوردهای یک تب در یک درخواست و یک تراکنش دیتابیس."""
+        from .factory_tabs import prepare_tab_compute_cache
+
+        data = request.data or {}
+        tab_id = data.get("tab") or data.get("tab_id")
+        if isinstance(tab_id, dict):
+            tab_id = tab_id.get("id")
+        if not tab_id:
+            return _error("تب (tab) الزامی است.")
+        tab = _get_scoped_tab(request, tab_id)
+
+        rows = data.get("rows")
+        if not isinstance(rows, list) or not rows:
+            return _error("لیست rows باید غیرخالی باشد.")
+        if len(rows) > 2000:
+            return _error("در هر درخواست حداکثر ۲۰۰۰ رکورد قابل ثبت است.")
+
+        lines_by_id = {
+            l.id: l for l in ProductionLine.objects.filter(factory_id=tab.factory_id)
+        }
+        contractors_by_id = {
+            c.id: c for c in Contractor.objects.filter(factory_id=tab.factory_id)
+        }
+        batch_cache = prepare_tab_compute_cache(tab)
+        user = request.user if hasattr(request, "user") else None
+
+        to_create = []
+        create_indices = []
+        results = [None] * len(rows)
+
+        for idx, row_data in enumerate(rows):
+            try:
+                (
+                    line,
+                    contractor,
+                    date_from,
+                    date_to,
+                    hour,
+                    inputs,
+                    outputs,
+                    linked_records,
+                ) = self._prepare_record_fields(
+                    tab,
+                    row_data,
+                    lines_by_id=lines_by_id,
+                    contractors_by_id=contractors_by_id,
+                    batch_cache=batch_cache,
+                )
+            except ValueError as e:
+                results[idx] = {"index": idx, "ok": False, "error": str(e)}
+                continue
+
+            to_create.append(
+                FactoryTabRecord(
+                    tab=tab,
+                    line=line,
+                    contractor=contractor,
+                    date_from=date_from,
+                    date_to=date_to,
+                    hour=hour,
+                    inputs=inputs,
+                    outputs=outputs,
+                    linked_records=linked_records,
+                    note=(row_data.get("note") or "") if isinstance(row_data, dict) else "",
+                    created_by=user,
+                )
+            )
+            create_indices.append(idx)
+
+        if to_create:
+            with transaction.atomic():
+                created = FactoryTabRecord.objects.bulk_create(to_create, batch_size=500)
+                for idx, obj in zip(create_indices, created):
+                    results[idx] = {"index": idx, "ok": True, "id": obj.id}
+                log_activity(
+                    request.user,
+                    "create",
+                    "رکورد تب (گروهی)",
+                    f"{tab.name} — {len(created)} رکورد",
+                    request,
+                    factory=tab.factory,
+                )
+
+        created_count = len(to_create)
+        failed_count = len(rows) - created_count
+        http_status = status.HTTP_201_CREATED if created_count > 0 else status.HTTP_200_OK
+        return Response(
+            {
+                "created_count": created_count,
+                "failed_count": failed_count,
+                "results": results,
+            },
+            status=http_status,
+        )
 
     def create(self, request, *args, **kwargs):
         try:

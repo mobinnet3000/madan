@@ -199,6 +199,7 @@ export interface FactoryTabOutputDef {
   order: number
   conditions?: {
     lines?: number[]
+    on_error?: 'error' | 'store_error'
   }
 }
 
@@ -223,6 +224,7 @@ export interface FactoryTabOutputSchema {
   formula?: string
   conditions?: {
     lines?: number[]
+    on_error?: 'error' | 'store_error'
   }
 }
 
@@ -305,7 +307,7 @@ export interface FactoryTabRecord {
   date_to_jalali?: string
   hour: string | null
   inputs: Record<string, number | string>
-  outputs: Record<string, number>
+  outputs: Record<string, number | string>
   note: string
   linked_records?: Record<string, number>
   linked_records_detail?: { tab_key: string; record_id: number; tab_name: string; line_name: string | null; date_from: string | null; date_to: string | null; hour: string | null; inputs: Record<string, unknown>; outputs: Record<string, unknown> }[]

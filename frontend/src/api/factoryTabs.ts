@@ -58,6 +58,27 @@ export const fetchAllFactoryTabRecords = (filters: FactoryTabRecordFilters = {},
 export const createFactoryTabRecord = (payload: FactoryTabRecordPayload) =>
   api.post<FactoryTabRecord>('/factory-tab-records/', payload).then((r) => r.data)
 
+export interface BulkCreateTabRecordsResponse {
+  created_count: number
+  failed_count: number
+  results: { index: number; ok: boolean; id?: number; error?: string }[]
+}
+
+export const createFactoryTabRecordsBulk = (
+  tabId: number,
+  rows: Omit<FactoryTabRecordPayload, 'tab'>[],
+) =>
+  api
+    .post<BulkCreateTabRecordsResponse>(
+      '/factory-tab-records/bulk/',
+      {
+        tab: tabId,
+        rows,
+      },
+      { timeout: 120000 },
+    )
+    .then((r) => r.data)
+
 export const updateFactoryTabRecord = (id: number, payload: FactoryTabRecordPayload) =>
   api.patch<FactoryTabRecord>(`/factory-tab-records/${id}/`, payload).then((r) => r.data)
 

@@ -8,7 +8,7 @@
 
 from datetime import datetime
 
-from .formula import FormulaError, evaluate, validate_expr, variables
+from .formula import FormulaError, analyze_variables, evaluate, validate_expr, variables
 from .jalali import to_jalali
 
 
@@ -109,6 +109,10 @@ def validate_report_metrics(tab, metrics):
             raise ValueError(f"فرمول متریک «{m['key']}» خالی است.")
         try:
             validate_expr(formula)
+            if analyze_variables(formula)["lookups"]:
+                raise ValueError(
+                    f"تابع lookup در متریک گزارش «{m['key']}» پشتیبانی نمی‌شود — فقط در فرمول خروجی تب مجاز است."
+                )
         except FormulaError as e:
             raise ValueError(f"فرمول متریک «{m['key']}» نامعتبر است: {e}")
         for v in variables(formula):

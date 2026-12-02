@@ -2,7 +2,7 @@
 
 from django.test import TestCase
 
-from .formula import FormulaError, evaluate, validate_expr, variables
+from .formula import FormulaError, analyze_variables, evaluate, validate_expr, variables
 
 
 class FormulaValidationTests(TestCase):
@@ -36,3 +36,20 @@ class FormulaValidationTests(TestCase):
                                         {"feed.fe": 52.3, "tail.fe": 9.2, "product.fe": 64.8}),
                                (52.3 - 9.2) / (64.8 - 9.2) * 100, places=6)
         self.assertEqual(set(variables("feed.fe + input_a")), {"feed.fe", "input_a"})
+
+    def test_lookup_syntax_and_strings(self):
+        expr = 'lookup(goods_list.price, goods_list.item_name == item_name, goods_list.note != "") * count'
+        validate_expr(expr)
+        info = analyze_variables(expr)
+        self.assertEqual(info["direct_vars"], {"count"})
+        self.assertEqual(len(info["lookups"]), 1)
+        self.assertEqual(info["lookups"][0]["func"], "lookup")
+        self.assertEqual(info["lookups"][0]["target"], "goods_list.price")
+        self.assertEqual(info["lookups"][0]["cond_vars"], {"goods_list.item_name", "item_name", "goods_list.note"})
+
+        with self.assertRaises(FormulaError):
+            validate_expr("lookup(price, a == b)")
+        with self.assertRaises(FormulaError):
+            validate_expr('evaluate("unclosed')
+        with self.assertRaises(FormulaError):
+            analyze_variables("lookup(a.b, lookup(c.d, c.x == 1) == 1)")

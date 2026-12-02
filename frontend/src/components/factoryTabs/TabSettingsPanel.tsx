@@ -22,6 +22,7 @@ import {
   type TabFieldMode,
 } from '../../types'
 import { TAB_COLOR_BG, tabColorBg, tabIcon } from '../../utils/tabIcons'
+import SqlLookupBuilder from './SqlLookupBuilder'
 
 type TabInput = {
   id?: number; key: string; name: string
@@ -31,7 +32,7 @@ type TabInput = {
 }
 type TabOutput = {
   id?: number; key: string; name: string; unit: string; formula: string; order: number
-  conditions?: { lines?: number[] }
+  conditions?: { lines?: number[]; on_error?: 'error' | 'store_error' }
 }
 
 const emptyInput = (order: number): TabInput => ({
@@ -152,6 +153,7 @@ export default function TabSettingsPanel({ tabId, onChanged }: { tabId: number; 
   )
 
   const [full, setFull] = useState<FactoryTabFull | null>(null)
+  const [allFactoryTabs, setAllFactoryTabs] = useState<FactoryTabFull[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [step, setStep] = useState<1 | 2 | 3>(1)
@@ -180,6 +182,7 @@ export default function TabSettingsPanel({ tabId, onChanged }: { tabId: number; 
     setChecks({})
     try {
       const all = await getFactoryTabs({ factory: selectedFactory.id })
+      setAllFactoryTabs(all)
       const found = all.find((t) => t.id === tabId) ?? null
       if (found) {
         setFull(found)
@@ -226,14 +229,22 @@ export default function TabSettingsPanel({ tabId, onChanged }: { tabId: number; 
   const setOutput = (idx: number, patch: Partial<TabOutput>) =>
     setOutputs((prev) => prev.map((r, i) => (i === idx ? { ...r, ...patch } as TabOutput : r)))
 
-  const insertVar = (v: string) => {
-    if (focusIdx == null) return
-    const ta = formulaRefs.current[focusIdx]
-    if (!ta) return
+  const insertAt = (idx: number, v: string) => {
+    const ta = formulaRefs.current[idx]
+    if (!ta) {
+      const cur = outputs[idx]?.formula ?? ''
+      setOutput(idx, { formula: cur ? `${cur} ${v}` : v })
+      return
+    }
     const s = ta.selectionStart ?? ta.value.length
     const e = ta.selectionEnd ?? ta.value.length
-    setOutput(focusIdx, { formula: ta.value.slice(0, s) + v + ta.value.slice(e) })
+    setOutput(idx, { formula: ta.value.slice(0, s) + v + ta.value.slice(e) })
     requestAnimationFrame(() => { ta.focus(); ta.setSelectionRange(s + v.length, s + v.length) })
+  }
+
+  const insertVar = (v: string) => {
+    if (focusIdx == null) return
+    insertAt(focusIdx, v)
   }
 
   const checkFormula = async (idx: number) => {
@@ -263,10 +274,12 @@ export default function TabSettingsPanel({ tabId, onChanged }: { tabId: number; 
       }))
     const cleanOutputs = outputs
       .filter((o) => o.key.trim() || o.name.trim())
-      .map((o) => ({
-        ...o,
-        conditions: (o.conditions?.lines?.length ?? 0) > 0 ? { lines: o.conditions!.lines } : {},
-      }))
+      .map((o) => {
+        const nextCond: { lines?: number[]; on_error?: 'error' | 'store_error' } = {}
+        if ((o.conditions?.lines?.length ?? 0) > 0) nextCond.lines = o.conditions!.lines
+        if (o.conditions?.on_error === 'store_error') nextCond.on_error = 'store_error'
+        return { ...o, conditions: nextCond }
+      })
     const seen = new Set<string>()
     for (const i of cleanInputs) {
       if (!i.key.trim()) { notify('همه ورودی‌ها باید کلید داشته باشند', 'error'); return }
@@ -592,12 +605,52 @@ export default function TabSettingsPanel({ tabId, onChanged }: { tabId: number; 
                     {checks[idx].ok ? 'فرمول معتبر است' : checks[idx].errors.join(' · ')}
                   </div>
                 )}
+                <SqlLookupBuilder
+                  currentTabId={tabId}
+                  allTabs={allFactoryTabs}
+                  currentInputs={inputs}
+                  currentOutputs={outputs}
+                  onInsert={(expr) => insertAt(idx, expr)}
+                  onErrorMode={out.conditions?.on_error ?? 'error'}
+                  onChangeErrorMode={(mode) =>
+                    setOutput(idx, {
+                      conditions: {
+                        ...(out.conditions ?? {}),
+                        on_error: mode === 'store_error' ? 'store_error' : undefined,
+                      },
+                    })
+                  }
+                />
+                <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                  <label className="text-[11px] font-semibold text-ink-600 dark:text-slate-300">
+                    رفتار هنگام برقرار نبودن شرط بین‌تبی / خطا:
+                  </label>
+                  <select
+                    className="input !h-8 w-auto min-w-[260px] !py-0 text-[11px]"
+                    value={out.conditions?.on_error ?? 'error'}
+                    onChange={(e) => {
+                      const mode = e.target.value as 'error' | 'store_error'
+                      setOutput(idx, {
+                        conditions: {
+                          ...(out.conditions ?? {}),
+                          on_error: mode === 'store_error' ? 'store_error' : undefined,
+                        },
+                      })
+                    }}
+                  >
+                    <option value="error">خطا بده و کلاً رکورد ثبت نشود (پیش‌فرض)</option>
+                    <option value="store_error">رکورد ثبت شود و خطا به‌عنوان مقدار خروجی ذخیره شود</option>
+                  </select>
+                </div>
                 <LineConditionPicker
                   lines={selectedFactory?.lines ?? []}
                   selectedLineIds={out.conditions?.lines}
                   onChange={(lineIds) =>
                     setOutput(idx, {
-                      conditions: lineIds.length ? { lines: lineIds } : {},
+                      conditions: {
+                        ...(out.conditions ?? {}),
+                        lines: lineIds.length ? lineIds : undefined,
+                      },
                     })
                   }
                   disabled={lineMode === 'disabled'}

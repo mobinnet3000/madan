@@ -197,3 +197,287 @@ class CrossTabComputeTests(FactoryFixtureMixin, TestCase):
         self.assertEqual(out["widgets"][0]["type"], "kpi")
         kpi = out["widgets"][0]["data"]["cards"][0]
         self.assertIsNone(kpi["value"])
+
+
+class CrossTabSqlLookupTests(FactoryFixtureMixin, TestCase):
+    def setUp(self):
+        super().setUp()
+        self.goods = _make_tab(
+            self.fac1,
+            "goods-list",
+            "لیست اجناس",
+            [("item_name", "نام جنس", "text"), ("price", "قیمت", "number")],
+            [],
+        )
+        self.sales = _make_tab(
+            self.fac1,
+            "goods-usage",
+            "مصرف اجناس",
+            [("item_name", "نام جنس", "text"), ("count", "تعداد", "number")],
+            [
+                (
+                    "unit_price",
+                    "قیمت واحد",
+                    "lookup(goods_list.price, goods_list.item_name == item_name)",
+                ),
+                (
+                    "total_price",
+                    "مبلغ کل",
+                    "lookup(goods_list.price, goods_list.item_name == item_name) * count",
+                ),
+            ],
+        )
+        self.r_cement_old = FactoryTabRecord.objects.create(
+            tab=self.goods,
+            line=self.line1,
+            date_from="2026-01-01",
+            date_to="2026-01-01",
+            inputs={"item_name": "سیمان", "price": 1000},
+            outputs={},
+        )
+        self.r_iron = FactoryTabRecord.objects.create(
+            tab=self.goods,
+            line=self.line1,
+            date_from="2026-01-01",
+            date_to="2026-01-01",
+            inputs={"item_name": "آهن", "price": 5000},
+            outputs={},
+        )
+
+    def test_validate_formula_accepts_lookup_with_text_and_select_in_where(self):
+        self.assertEqual(
+            validate_formula_for_tab(
+                self.sales,
+                "lookup(goods_list.price, goods_list.item_name == item_name) * count",
+            ),
+            [],
+        )
+        # استفاده مستقیم از فیلد متنی خارج از lookup همچنان باید رد شود
+        errs = validate_formula_for_tab(self.sales, "item_name * count")
+        self.assertTrue(errs)
+
+    def test_validate_lookup_rejects_bad_refs(self):
+        self.assertTrue(
+            validate_formula_for_tab(
+                self.sales, "lookup(ghost_tab.price, ghost_tab.item_name == item_name)"
+            )
+        )
+        self.assertTrue(
+            validate_formula_for_tab(
+                self.sales, "lookup(goods_list.item_name, goods_list.item_name == item_name)"
+            )
+        )
+        self.assertTrue(
+            validate_formula_for_tab(
+                self.sales, "lookup(goods_list.price, goods_list.ghost == item_name)"
+            )
+        )
+
+    def test_lookup_computes_and_snapshots_price(self):
+        _, out1 = validate_and_compute(
+            self.sales,
+            {"inputs": {"item_name": "سيمان", "count": 4}},
+            line=self.line1,
+            date_from="2026-02-01",
+            date_to="2026-02-01",
+        )
+        rec1 = FactoryTabRecord.objects.create(
+            tab=self.sales,
+            line=self.line1,
+            date_from="2026-02-01",
+            date_to="2026-02-01",
+            inputs={"item_name": "سيمان", "count": 4},
+            outputs=out1,
+        )
+        self.assertEqual(rec1.outputs["unit_price"], 1000.0)
+        self.assertEqual(rec1.outputs["total_price"], 4000.0)
+
+        # تغییر قیمت در تب لیست اجناس
+        self.r_cement_old.inputs = {"item_name": "سیمان", "price": 2500}
+        self.r_cement_old.save()
+
+        # رکورد قبلی تغییر نمی‌کند (Snapshot)
+        rec1.refresh_from_db()
+        self.assertEqual(rec1.outputs["unit_price"], 1000.0)
+        self.assertEqual(rec1.outputs["total_price"], 4000.0)
+
+        # رکورد جدید قیمت جدید را می‌خواند
+        _, out2 = validate_and_compute(
+            self.sales,
+            {"inputs": {"item_name": "سیمان", "count": 4}},
+            line=self.line1,
+            date_from="2026-03-01",
+            date_to="2026-03-01",
+        )
+        self.assertEqual(out2["unit_price"], 2500.0)
+        self.assertEqual(out2["total_price"], 10000.0)
+
+    def test_lookup_latest_first_aggregations_and_or(self):
+        FactoryTabRecord.objects.create(
+            tab=self.goods,
+            line=self.line1,
+            date_from="2026-05-01",
+            date_to="2026-05-01",
+            inputs={"item_name": "سیمان", "price": 1800},
+            outputs={},
+        )
+        agg_tab = _make_tab(
+            self.fac1,
+            "agg-test",
+            "تست تجمیع",
+            [("item_name", "نام جنس", "text")],
+            [
+                ("latest_p", "آخرین", "lookup(goods_list.price, goods_list.item_name == item_name)"),
+                ("first_p", "اولین", "lookup_first(goods_list.price, goods_list.item_name == item_name)"),
+                ("sum_p", "مجموع", "lookup_sum(goods_list.price, goods_list.item_name == item_name)"),
+                ("avg_p", "میانگین", "lookup_avg(goods_list.price, goods_list.item_name == item_name)"),
+                ("cnt", "تعداد", "lookup_count(goods_list, goods_list.item_name == item_name)"),
+                ("safe_p", "پیشفرض", "lookup_or(99, goods_list.price, goods_list.item_name == item_name)"),
+            ],
+        )
+        _, out = validate_and_compute(agg_tab, {"inputs": {"item_name": "سیمان"}})
+        self.assertEqual(out["latest_p"], 1800.0)
+        self.assertEqual(out["first_p"], 1000.0)
+        self.assertEqual(out["sum_p"], 2800.0)
+        self.assertEqual(out["avg_p"], 1400.0)
+        self.assertEqual(out["cnt"], 2.0)
+        self.assertEqual(out["safe_p"], 1800.0)
+
+        # بدون تطابق: lookup_or مقدار پیش‌فرض برمی‌گرداند و lookup معمولی خطا می‌دهد
+        with self.assertRaises(ValueError):
+            validate_and_compute(agg_tab, {"inputs": {"item_name": "ناموجود"}})
+
+    def test_lookup_date_condition(self):
+        FactoryTabRecord.objects.create(
+            tab=self.goods,
+            line=self.line1,
+            date_from="2026-06-01",
+            date_to="2026-06-01",
+            inputs={"item_name": "سیمان", "price": 2000},
+            outputs={},
+        )
+        dated_tab = _make_tab(
+            self.fac1,
+            "dated-sales",
+            "فروش تاریخ‌دار",
+            [("item_name", "نام جنس", "text"), ("count", "تعداد", "number")],
+            [
+                (
+                    "total",
+                    "کل",
+                    "lookup(goods_list.price, goods_list.item_name == item_name, goods_list.date_from <= date_from) * count",
+                )
+            ],
+        )
+        _, out_early = validate_and_compute(
+            dated_tab,
+            {"inputs": {"item_name": "سیمان", "count": 3}},
+            date_from="2026-03-01",
+            date_to="2026-03-01",
+        )
+        self.assertEqual(out_early["total"], 3000.0)
+
+        _, out_late = validate_and_compute(
+            dated_tab,
+            {"inputs": {"item_name": "سیمان", "count": 3}},
+            date_from="2026-06-15",
+            date_to="2026-06-15",
+        )
+        self.assertEqual(out_late["total"], 6000.0)
+
+    def test_lookup_store_error_mode_and_propagation(self):
+        # حالت پیش‌فرض ("error"): خطا می‌دهد و ثبت را متوقف می‌کند
+        with self.assertRaises(ValueError):
+            validate_and_compute(
+                self.sales,
+                {"inputs": {"item_name": "ناموجود", "count": 2}},
+            )
+
+        # حالت "store_error": ثبت انجام می‌شود و خطا به‌عنوان مقدار خروجی (و خروجی وابسته) ذخیره می‌شود
+        unit_out = self.sales.outputs.get(key="unit_price")
+        unit_out.conditions = {"on_error": "store_error"}
+        unit_out.save()
+        total_out = self.sales.outputs.get(key="total_price")
+        total_out.conditions = {"on_error": "store_error"}
+        total_out.save()
+        FactoryTabOutput.objects.create(
+            tab=self.sales,
+            key="dep_total",
+            name="وابسته",
+            formula="unit_price * count",
+        )
+
+        _, outputs = validate_and_compute(
+            self.sales,
+            {"inputs": {"item_name": "ناموجود", "count": 2}},
+        )
+        self.assertIsInstance(outputs["unit_price"], str)
+        self.assertIn("یافت نشد", outputs["unit_price"])
+        self.assertEqual(outputs["total_price"], outputs["unit_price"])
+        self.assertEqual(outputs["dep_total"], outputs["unit_price"])
+
+        # وقتی شرط برقرار باشد، همچنان عدد درست محاسبه می‌شود
+        _, ok_outputs = validate_and_compute(
+            self.sales,
+            {"inputs": {"item_name": "سیمان", "count": 2}},
+        )
+        self.assertEqual(ok_outputs["unit_price"], 1000.0)
+        self.assertEqual(ok_outputs["total_price"], 2000.0)
+        self.assertEqual(ok_outputs["dep_total"], 2000.0)
+
+    def test_bulk_create_endpoint_fast_and_partial_errors(self):
+        from django.contrib.auth.models import User
+        from rest_framework.test import APIClient
+        from accounts.models import UserProfile
+
+        client = self.client
+
+        rows = [
+            {
+                "line_id": self.line1.id,
+                "date_from": "2026-04-01",
+                "date_to": "2026-04-01",
+                "inputs": {"item_name": "سیمان" if i % 2 == 0 else "آهن", "count": i + 1},
+                "note": f"ردیف {i + 1}",
+            }
+            for i in range(40)
+        ]
+        # یک ردیف نامعتبر وسط دسته
+        rows.append(
+            {
+                "line_id": self.line1.id,
+                "date_from": "2026-04-01",
+                "date_to": "2026-04-01",
+                "inputs": {"item_name": "ناموجود", "count": 3},
+            }
+        )
+
+        res = client.post(
+            "/api/factory-tab-records/bulk/",
+            {"tab": self.sales.id, "rows": rows},
+            format="json",
+        )
+        self.assertEqual(res.status_code, 201)
+        self.assertEqual(res.data["created_count"], 40)
+        self.assertEqual(res.data["failed_count"], 1)
+        self.assertFalse(res.data["results"][-1]["ok"])
+        self.assertIn("یافت نشد", res.data["results"][-1]["error"])
+
+        saved = FactoryTabRecord.objects.filter(tab=self.sales)
+        self.assertEqual(saved.count(), 40)
+        first_rec = saved.order_by("id").first()
+        self.assertEqual(first_rec.outputs["unit_price"], 1000.0)
+        self.assertEqual(first_rec.outputs["total_price"], 1000.0)
+        self.assertEqual(first_rec.note, "ردیف 1")
+
+        # کاربر viewer اجازه ثبت گروهی ندارد
+        viewer = User.objects.create_user("viewer_bulk", "v@v.ir", "pass1234")
+        UserProfile.objects.create(user=viewer, factory=self.fac1, role="viewer")
+        v_client = APIClient()
+        v_client.force_authenticate(user=viewer)
+        denied = v_client.post(
+            "/api/factory-tab-records/bulk/",
+            {"tab": self.sales.id, "rows": rows[:1]},
+            format="json",
+        )
+        self.assertEqual(denied.status_code, 403)

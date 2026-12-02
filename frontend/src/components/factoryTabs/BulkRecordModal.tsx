@@ -20,11 +20,12 @@ import {
   Upload,
   Info,
   Check,
+  SlidersHorizontal,
 } from 'lucide-react'
 import Modal from '../ui/Modal'
 import { useToast } from '../ui/Toast'
 import { useFactory } from '../../store/FactoryContext'
-import { createFactoryTabRecord, getFactoryTabSchema } from '../../api/factoryTabs'
+import { createFactoryTabRecordsBulk, getFactoryTabSchema } from '../../api/factoryTabs'
 import type { FactoryTabBrief, FactoryTabSchema, FactoryTabRecordPayload } from '../../types'
 import {
   formatDate,
@@ -35,12 +36,30 @@ import {
   parseJalaliSlash,
   formatJalaliSlash,
   normalizePersianDigits,
-  gregorianToJalali,
   jalaliToGregorian,
   jalaliDaysInMonth,
   PERSIAN_MONTHS,
 } from '../../utils'
 import { computeRowOutputs } from '../../utils/formulaEvaluator'
+import {
+  buildAvailableBulkFields,
+  buildDefaultExcelConfig,
+  clearSavedExcelConfig,
+  detectHasHeader,
+  EXCEL_DATE_FORMAT_OPTIONS,
+  formatJalaliSlashAs,
+  guessColumnMapping,
+  loadSavedExcelConfig,
+  mergeExcelConfig,
+  parseExcelDateWithFormat,
+  saveExcelConfig,
+  type BulkExcelConfig,
+} from './bulkExcelUtils'
+import {
+  BulkImportMappingModal,
+  BulkTemplateManagerModal,
+  type PendingExcelImport,
+} from './BulkExcelModals'
 
 interface Props {
   open: boolean
@@ -57,6 +76,7 @@ interface BulkRow {
   hour: string
   line: string
   contractor: string
+  note: string
   inputs: Record<string, string | number>
   status: 'idle' | 'pending' | 'success' | 'error'
   error?: string
@@ -64,51 +84,6 @@ interface BulkRow {
 
 let nextId = 1
 const genId = () => `row_${Date.now()}_${nextId++}`
-
-/**
- * تبدیل هر نوع فرمت تاریخ ورودی از اکسل به تاریخ استاندارد شمسی با اسلش (1403/08/30)
- */
-function parseExcelDate(val: unknown): string | null {
-  if (val === null || val === undefined || val === '') return null
-
-  // در صورتی که اکسل عدد سریالی ذخیره کرده باشد (Serial Date Number)
-  if (typeof val === 'number') {
-    const excelEpoch = new Date(Date.UTC(1899, 11, 30))
-    const jsDate = new Date(excelEpoch.getTime() + val * 86400000)
-    if (!isNaN(jsDate.getTime())) {
-      const gy = jsDate.getUTCFullYear()
-      const gm = jsDate.getUTCMonth() + 1
-      const gd = jsDate.getUTCDate()
-      const [jy, jm, jd] = gregorianToJalali(gy, gm, gd)
-      return formatJalaliSlash(jy, jm, jd)
-    }
-  }
-
-  const str = normalizePersianDigits(String(val)).trim()
-
-  // بررسی تطابق با شمسی (اسلش یا خط‌تیره)
-  const p = parseJalaliSlash(str)
-  if (p) {
-    return formatJalaliSlash(p[0], p[1], p[2])
-  }
-
-  // بررسی میلادی ISO یا با اسلش
-  const m = str.match(/^(\d{2,4})[-/.](\d{1,2})[-/.](\d{1,2})$/)
-  if (m) {
-    let y = Number(m[1])
-    const mth = Number(m[2])
-    const d = Number(m[3])
-    if (y < 100) y = 1400 + y
-    if (y > 1900 && y < 2100) {
-      const [jy, jm, jd] = gregorianToJalali(y, mth, d)
-      return formatJalaliSlash(jy, jm, jd)
-    } else if (y >= 1300 && y <= 1500) {
-      return formatJalaliSlash(y, mth, d)
-    }
-  }
-
-  return null
-}
 
 export default function BulkRecordModal({ open, onClose, tab, schema: propSchema, onSuccess }: Props) {
   const { notify } = useToast()
@@ -148,6 +123,7 @@ export default function BulkRecordModal({ open, onClose, tab, schema: propSchema
         hour: '',
         line: defaultLine,
         contractor: defaultContractor,
+        note: '',
         inputs: inputsInit,
         status: 'idle',
       }
@@ -188,9 +164,31 @@ export default function BulkRecordModal({ open, onClose, tab, schema: propSchema
   const [fillContractor, setFillContractor] = useState('')
   const [fillHour, setFillHour] = useState('')
 
-  // وضعیت مودال اکسل
+  // وضعیت مودال اکسل و تنظیمات قالب/نگاشت
   const [excelModalOpen, setExcelModalOpen] = useState(false)
   const [pasteText, setPasteText] = useState('')
+  const [templateModalOpen, setTemplateModalOpen] = useState(false)
+  const [pendingImport, setPendingImport] = useState<PendingExcelImport | null>(null)
+
+  const availableFields = useMemo(
+    () =>
+      buildAvailableBulkFields({
+        isDaily,
+        hourMode,
+        lineMode,
+        contractorMode,
+        inputs: schema?.inputs ?? [],
+      }),
+    [isDaily, hourMode, lineMode, contractorMode, schema?.inputs],
+  )
+
+  const [excelConfig, setExcelConfig] = useState<BulkExcelConfig>(() =>
+    loadSavedExcelConfig(tab.id, availableFields),
+  )
+
+  useEffect(() => {
+    setExcelConfig(loadSavedExcelConfig(tab.id, availableFields))
+  }, [tab.id, availableFields])
 
   // وضعیت باز شدن تقویم برای یک ردیف خاص
   const [rowCalendarTarget, setRowCalendarTarget] = useState<{
@@ -268,15 +266,14 @@ export default function BulkRecordModal({ open, onClose, tab, schema: propSchema
       notify('لطفاً ابتدا تاریخ شمسی را وارد کنید', 'error')
       return
     }
-    const iso = jalaliSlashToIso(fillDate)
-    if (!iso) {
-      notify('فرمت تاریخ نامعتبر است. فرمت صحیح: سال/ماه/روز با اسلش (مثال: 1403/08/30)', 'error')
+    const parsed = parseExcelDateWithFormat(fillDate, excelConfig.importDateFormat)
+    if (!parsed) {
+      notify('فرمت تاریخ نامعتبر است. نمونه معتبر: 1405/01/03 یا 1405-01-03', 'error')
       return
     }
-    const p = parseJalaliSlash(fillDate)!
-    const formatted = formatJalaliSlash(p[0], p[1], p[2])
-    setRows((prev) => prev.map((r) => ({ ...r, date_from: formatted, date_to: formatted })))
-    notify(`تاریخ «${formatted}» برای تمام ردیف‌ها اعمال شد`)
+    setFillDate(parsed)
+    setRows((prev) => prev.map((r) => ({ ...r, date_from: parsed, date_to: parsed })))
+    notify(`تاریخ «${parsed}» برای تمام ردیف‌ها اعمال شد`)
   }
 
   // اعمال خط تولید به همه ردیف‌ها
@@ -300,57 +297,45 @@ export default function BulkRecordModal({ open, onClose, tab, schema: propSchema
     notify('ساعت برای تمام ردیف‌ها اعمال شد')
   }
 
-  // ۱. دانلود قالب اکسل پیش‌فرض (Download Sample Template)
-  const handleDownloadTemplate = async () => {
+  // ۱. دانلود قالب اکسل پیش‌فرض بر اساس چینش و فرمت تاریخ تنظیم‌شده
+  const handleDownloadTemplate = async (cfgOverride?: BulkExcelConfig) => {
+    const activeCfg = cfgOverride ?? excelConfig
+    const enabledCols = activeCfg.columns.filter((c) => c.enabled)
+    if (enabledCols.length === 0) {
+      notify('حداقل یک ستون باید در تنظیمات قالب فعال باشد', 'error')
+      return
+    }
     try {
       const XLSX = await import('xlsx')
-      const headers: string[] = ['تاریخ شمسی (مثال: 1403/08/30)']
-
-      if (!isDaily) {
-        headers.push('تا تاریخ شمسی')
-      }
-      if (hourMode !== 'disabled') {
-        headers.push('ساعت (مثال: 08:30)')
-      }
-      if (lineMode !== 'disabled') {
-        headers.push('خط تولید')
-      }
-      if (contractorMode !== 'disabled') {
-        headers.push('پیمانکار')
-      }
-
+      const headers = enabledCols.map((c) => c.header)
+      const fmt = activeCfg.templateDateFormat
+      const sampleDates = [todayJalali(), '1405/01/03', '1405/01/08']
+      const sampleHours = ['08:00', '14:30', '20:00']
+      const sampleNotes = ['نمونه ردیف ۱', 'نمونه ردیف ۲', 'نمونه ردیف ۳']
       const inputDefs = schema?.inputs ?? []
-      inputDefs.forEach((inp) => {
-        headers.push(inp.unit ? `${inp.name} (${inp.unit})` : inp.name)
-      })
 
-      // ساخت ۳ ردیف نمونه با تاریخ شمسی واقعی
+      const buildSampleCell = (key: string, rowIdx: number): string | number => {
+        if (key === 'date_from' || key === 'date_to') {
+          return formatJalaliSlashAs(sampleDates[rowIdx], fmt)
+        }
+        if (key === 'hour') return sampleHours[rowIdx]
+        if (key === 'line') return linesList[rowIdx % Math.max(1, linesList.length)]?.name || 'خط ۱'
+        if (key === 'contractor') return contractorsList[0]?.name || 'پیمانکار ۱'
+        if (key === 'note') return sampleNotes[rowIdx]
+        if (key.startsWith('in:')) {
+          const inpKey = key.slice(3)
+          const inpIdx = inputDefs.findIndex((i) => i.key === inpKey)
+          const inp = inputDefs[inpIdx]
+          if (!inp) return ''
+          if (inp.type === 'number') return 100 + rowIdx * 50 + Math.max(0, inpIdx) * 15
+          return inp.options?.[0] || 'نمونه'
+        }
+        return ''
+      }
+
       const sampleRows: (string | number)[][] = [
         headers,
-        [
-          todayJalali(),
-          ...(!isDaily ? [todayJalali()] : []),
-          ...(hourMode !== 'disabled' ? ['08:00'] : []),
-          ...(lineMode !== 'disabled' ? [linesList[0]?.name || 'خط ۱'] : []),
-          ...(contractorMode !== 'disabled' ? [contractorsList[0]?.name || 'پیمانکار ۱'] : []),
-          ...inputDefs.map((inp, i) => (inp.type === 'number' ? 100 + i * 20 : inp.options?.[0] || 'نمونه')),
-        ],
-        [
-          '1403/08/30',
-          ...(!isDaily ? ['1403/08/30'] : []),
-          ...(hourMode !== 'disabled' ? ['14:30'] : []),
-          ...(lineMode !== 'disabled' ? [linesList[0]?.name || 'خط ۱'] : []),
-          ...(contractorMode !== 'disabled' ? [contractorsList[0]?.name || 'پیمانکار ۱'] : []),
-          ...inputDefs.map((inp, i) => (inp.type === 'number' ? 150 + i * 15 : inp.options?.[0] || 'نمونه')),
-        ],
-        [
-          '1403/08/29',
-          ...(!isDaily ? ['1403/08/29'] : []),
-          ...(hourMode !== 'disabled' ? ['20:00'] : []),
-          ...(lineMode !== 'disabled' ? [linesList[1]?.name || linesList[0]?.name || 'خط ۱'] : []),
-          ...(contractorMode !== 'disabled' ? [contractorsList[0]?.name || 'پیمانکار ۱'] : []),
-          ...inputDefs.map((inp, i) => (inp.type === 'number' ? 200 + i * 25 : inp.options?.[0] || 'نمونه')),
-        ],
+        ...[0, 1, 2].map((rIdx) => enabledCols.map((c) => buildSampleCell(c.key, rIdx))),
       ]
 
       const ws = XLSX.utils.aoa_to_sheet(sampleRows)
@@ -365,119 +350,82 @@ export default function BulkRecordModal({ open, onClose, tab, schema: propSchema
     }
   }
 
-  // ۲. پردازش آرایه‌ی دوبعدی سطرهای اکسل و اعمال به جدول
-  const processExcelRows = (dataRows: (string | number)[][], headerRow?: string[]) => {
+  // ۲. اعمال سطرهای اکسل بر اساس نگاشت ستون‌ها (ستون‌های اضافی با نگاشت خالی نادیده گرفته می‌شوند)
+  const applyMappedExcelRows = (
+    dataRows: (string | number)[][],
+    mapping: string[],
+    dateFormat: BulkExcelConfig['importDateFormat'],
+  ) => {
     if (!dataRows || dataRows.length === 0) {
       notify('سطر داده‌ای برای پردازش یافت نشد', 'error')
       return
     }
 
-    const inputDefs = schema?.inputs ?? []
+    const inputByKey = new Map((schema?.inputs ?? []).map((i) => [i.key, i]))
     const parsedRows: BulkRow[] = []
 
-    // نقشه‌برداری ستون‌ها در صورت وجود سرستون
-    let colDateIdx = 0
-    let colDateToIdx = isDaily ? -1 : 1
-    let colHourIdx = hourMode !== 'disabled' ? (isDaily ? 1 : 2) : -1
-    let colLineIdx = lineMode !== 'disabled' ? (hourMode !== 'disabled' ? (isDaily ? 2 : 3) : isDaily ? 1 : 2) : -1
-    let colContractorIdx = contractorMode !== 'disabled' ? (colLineIdx >= 0 ? colLineIdx + 1 : 2) : -1
-
-    if (headerRow && headerRow.length > 0) {
-      headerRow.forEach((h, idx) => {
-        const text = String(h).trim().toLowerCase()
-        if (text.includes('تا تاریخ') || text.includes('date_to') || text.includes('end')) {
-          colDateToIdx = idx
-        } else if (text.includes('تاریخ') || text.includes('date')) {
-          colDateIdx = idx
-        } else if (text.includes('ساعت') || text.includes('hour') || text.includes('time')) {
-          colHourIdx = idx
-        } else if (text.includes('خط') || text.includes('line')) {
-          colLineIdx = idx
-        } else if (text.includes('پیمانکار') || text.includes('contractor')) {
-          colContractorIdx = idx
-        }
-      })
-    }
-
     dataRows.forEach((rowCells) => {
-      if (rowCells.every((c) => String(c).trim() === '')) return
+      if (rowCells.every((c) => String(c ?? '').trim() === '')) return
 
       const r = createEmptyRow()
+      let hasDateTo = false
 
-      // استخراج تاریخ شروع
-      const rawDate = rowCells[colDateIdx]
-      const parsedDate = parseExcelDate(rawDate)
-      if (parsedDate) {
-        r.date_from = parsedDate
-        r.date_to = parsedDate
-      }
+      mapping.forEach((targetKey, colIdx) => {
+        if (!targetKey) return // ستون اضافی/محاسباتی نادیده گرفته می‌شود
+        const cellVal = rowCells[colIdx]
+        if (cellVal === undefined || cellVal === null || String(cellVal).trim() === '') return
 
-      // استخراج تا تاریخ
-      if (!isDaily && colDateToIdx >= 0 && rowCells[colDateToIdx]) {
-        const parsedDateTo = parseExcelDate(rowCells[colDateToIdx])
-        if (parsedDateTo) {
-          r.date_to = parsedDateTo
-        }
-      }
-
-      // استخراج ساعت
-      if (hourMode !== 'disabled' && colHourIdx >= 0 && rowCells[colHourIdx] !== undefined) {
-        const rawH = normalizePersianDigits(String(rowCells[colHourIdx])).trim()
-        if (/^\d{1,2}:\d{2}$/.test(rawH)) {
-          r.hour = rawH.length === 4 ? `0${rawH}` : rawH
-        } else if (/^\d{1,2}$/.test(rawH)) {
-          const numH = Number(rawH)
-          if (numH >= 0 && numH <= 23) {
-            r.hour = `${numH < 10 ? '0' : ''}${numH}:00`
+        if (targetKey === 'date_from') {
+          const parsed = parseExcelDateWithFormat(cellVal, dateFormat)
+          if (parsed) {
+            r.date_from = parsed
+            if (!hasDateTo) r.date_to = parsed
           }
-        }
-      }
-
-      // استخراج خط تولید
-      if (lineMode !== 'disabled' && colLineIdx >= 0 && rowCells[colLineIdx] !== undefined) {
-        const cellLine = String(rowCells[colLineIdx]).trim()
-        const matchedLine = linesList.find(
-          (l) => l.name.trim() === cellLine || String(l.id) === cellLine || cellLine.includes(l.name),
-        )
-        if (matchedLine) {
-          r.line = String(matchedLine.id)
-        }
-      }
-
-      // استخراج پیمانکار
-      if (contractorMode !== 'disabled' && colContractorIdx >= 0 && rowCells[colContractorIdx] !== undefined) {
-        const cellContractor = String(rowCells[colContractorIdx]).trim()
-        const matchedContractor = contractorsList.find(
-          (c) => c.name.trim() === cellContractor || String(c.id) === cellContractor || cellContractor.includes(c.name),
-        )
-        if (matchedContractor) {
-          r.contractor = String(matchedContractor.id)
-        }
-      }
-
-      // استخراج فیلدهای ورودی
-      let inputColStart = Math.max(colDateIdx, colDateToIdx, colHourIdx, colLineIdx, colContractorIdx) + 1
-      inputDefs.forEach((inp, inpIdx) => {
-        let cellVal: any = undefined
-
-        // جستجو بر اساس سرستون
-        if (headerRow && headerRow.length > 0) {
-          const headerIdx = headerRow.findIndex(
-            (h) => h.includes(inp.name) || inp.name.includes(h) || h.toLowerCase().includes(inp.key.toLowerCase()),
+        } else if (targetKey === 'date_to') {
+          const parsed = parseExcelDateWithFormat(cellVal, dateFormat)
+          if (parsed) {
+            r.date_to = parsed
+            hasDateTo = true
+          }
+        } else if (targetKey === 'hour') {
+          const rawH = normalizePersianDigits(String(cellVal)).trim()
+          if (/^\d{1,2}:\d{2}/.test(rawH)) {
+            const [hh, mm] = rawH.split(':')
+            r.hour = `${hh.padStart(2, '0')}:${mm.slice(0, 2).padStart(2, '0')}`
+          } else if (/^\d{1,2}$/.test(rawH)) {
+            const numH = Number(rawH)
+            if (numH >= 0 && numH <= 23) {
+              r.hour = `${numH < 10 ? '0' : ''}${numH}:00`
+            }
+          }
+        } else if (targetKey === 'line') {
+          const cellLine = String(cellVal).trim()
+          const matchedLine = linesList.find(
+            (l) => l.name.trim() === cellLine || String(l.id) === cellLine || cellLine.includes(l.name),
           )
-          if (headerIdx >= 0) {
-            cellVal = rowCells[headerIdx]
-          }
-        }
-
-        // اگر از روی سرستون پیدا نشد، از روی ترتیب ستون‌ها
-        if (cellVal === undefined && rowCells[inputColStart + inpIdx] !== undefined) {
-          cellVal = rowCells[inputColStart + inpIdx]
-        }
-
-        if (cellVal !== undefined && cellVal !== null && cellVal !== '') {
+          if (matchedLine) r.line = String(matchedLine.id)
+        } else if (targetKey === 'contractor') {
+          const cellContractor = String(cellVal).trim()
+          const matchedContractor = contractorsList.find(
+            (c) =>
+              c.name.trim() === cellContractor ||
+              String(c.id) === cellContractor ||
+              cellContractor.includes(c.name),
+          )
+          if (matchedContractor) r.contractor = String(matchedContractor.id)
+        } else if (targetKey === 'note') {
+          r.note = String(cellVal).trim()
+        } else if (targetKey.startsWith('in:')) {
+          const inpKey = targetKey.slice(3)
+          const inp = inputByKey.get(inpKey)
+          if (!inp) return
           const rawStr = normalizePersianDigits(String(cellVal)).trim()
-          r.inputs[inp.key] = inp.type === 'number' ? (isNaN(Number(rawStr)) ? rawStr : Number(rawStr)) : rawStr
+          if (inp.type === 'number') {
+            const cleanedNum = rawStr.replace(/[,،\s]/g, '')
+            r.inputs[inp.key] = cleanedNum !== '' && !isNaN(Number(cleanedNum)) ? Number(cleanedNum) : rawStr
+          } else {
+            r.inputs[inp.key] = rawStr
+          }
         }
       })
 
@@ -486,12 +434,34 @@ export default function BulkRecordModal({ open, onClose, tab, schema: propSchema
 
     if (parsedRows.length > 0) {
       setRows(parsedRows)
+      setPendingImport(null)
       setExcelModalOpen(false)
       setPasteText('')
-      notify(`${parsedRows.length} ردیف با موفقیت وارد و تاریخ‌ها به فرمت شمسی اسلش‌دار تطبیق داده شدند`)
+      notify(`${parsedRows.length} ردیف با موفقیت وارد جدول شد`)
     } else {
       notify('هیچ ردیف معتبری شناسایی نشد', 'error')
     }
+  }
+
+  const openImportMapper = (sourceLabel: string, rawRows: (string | number)[][]) => {
+    const nonEmpty = rawRows.filter((r) => r.some((c) => String(c ?? '').trim() !== ''))
+    if (nonEmpty.length === 0) {
+      notify('سطر داده‌ای در فایل/متن یافت نشد', 'error')
+      return
+    }
+    const maxCols = nonEmpty.reduce((m, r) => Math.max(m, r.length), 0)
+    const hasHeader = detectHasHeader(nonEmpty[0], excelConfig, availableFields)
+    const headers = hasHeader ? nonEmpty[0].map((h) => String(h ?? '').trim()) : undefined
+    const mapping = guessColumnMapping(headers, maxCols, excelConfig, availableFields)
+
+    setPendingImport({
+      sourceLabel,
+      hasHeader,
+      rawRows: nonEmpty,
+      mapping,
+      dateFormat: excelConfig.importDateFormat,
+      saveAsDefault: false,
+    })
   }
 
   // ۳. بارگذاری فایل اکسل (.xlsx / .xls / .csv)
@@ -516,15 +486,7 @@ export default function BulkRecordModal({ open, onClose, tab, schema: propSchema
         return
       }
 
-      let headerRowIdx = 0
-      while (headerRowIdx < rawData.length && rawData[headerRowIdx].every((cell) => !String(cell).trim())) {
-        headerRowIdx++
-      }
-
-      const headers = rawData[headerRowIdx].map((h) => String(h || '').trim())
-      const dataRows = rawData.slice(headerRowIdx + 1).filter((r) => r.some((c) => String(c).trim() !== ''))
-
-      processExcelRows(dataRows, headers)
+      openImportMapper(`فایل «${file.name}»`, rawData)
     } catch (err: any) {
       notify(`خطا در خواندن فایل اکسل: ${err.message}`, 'error')
     } finally {
@@ -544,19 +506,8 @@ export default function BulkRecordModal({ open, onClose, tab, schema: propSchema
     if (lines.length === 0) return
 
     const rowsArray = lines.map((line) => (line.includes('\t') ? line.split('\t') : line.split(',')))
-
-    // بررسی آیا سطر اول عنوان ستون‌ها است
-    const firstRowText = rowsArray[0].join(' ')
-    const hasHeader =
-      firstRowText.includes('تاریخ') ||
-      firstRowText.includes('date') ||
-      firstRowText.includes('خط') ||
-      firstRowText.includes('پیمانکار')
-
-    const headers = hasHeader ? rowsArray[0].map(String) : undefined
-    const dataRows = hasHeader ? rowsArray.slice(1) : rowsArray
-
-    processExcelRows(dataRows, headers)
+    setExcelModalOpen(false)
+    openImportMapper('متن چسبانده‌شده از اکسل', rowsArray)
   }
 
   // بررسی شرط خط تولید برای فیلد
@@ -607,27 +558,19 @@ export default function BulkRecordModal({ open, onClose, tab, schema: propSchema
     return null
   }
 
-  // ثبت دسته‌ای ردیف‌ها در بک‌اند
+  // ثبت دسته‌ای ردیف‌ها در بک‌اند (یک یا چند درخواست گروهی سریع)
   const handleSubmitAll = async () => {
+    const pendingEntries: { rowIdx: number; payload: Omit<FactoryTabRecordPayload, 'tab'> }[] = []
+
     for (let i = 0; i < rows.length; i++) {
-      const err = validateRow(rows[i], i)
+      const row = rows[i]
+      if (row.status === 'success') continue
+      const err = validateRow(row, i)
       if (err) {
         notify(err, 'error')
         updateRow(i, { status: 'error', error: err })
         return
       }
-    }
-
-    setSubmitting(true)
-    setProgress({ current: 0, total: rows.length })
-
-    let successCount = 0
-    let failCount = 0
-
-    for (let i = 0; i < rows.length; i++) {
-      const row = rows[i]
-      updateRow(i, { status: 'pending', error: undefined })
-      setProgress({ current: i + 1, total: rows.length })
 
       const cleanedInputs: Record<string, any> = {}
       for (const inp of schema?.inputs ?? []) {
@@ -646,12 +589,10 @@ export default function BulkRecordModal({ open, onClose, tab, schema: propSchema
         }
       }
 
-      // تبدیل تاریخ شمسی اسلش‌دار کاربر به میلادی استاندارد YYYY-MM-DD برای دیتابیس جنگو
       const isoFrom = jalaliSlashToIso(row.date_from)!
       const isoTo = isDaily ? isoFrom : (jalaliSlashToIso(row.date_to) || isoFrom)
 
-      const payload: FactoryTabRecordPayload = {
-        tab: tab.id,
+      const payload: Omit<FactoryTabRecordPayload, 'tab'> = {
         line_id: lineMode !== 'disabled' && row.line ? Number(row.line) : null,
         contractor_id: contractorMode !== 'disabled' && row.contractor ? Number(row.contractor) : null,
         date_from: isoFrom,
@@ -661,21 +602,65 @@ export default function BulkRecordModal({ open, onClose, tab, schema: propSchema
       if (hourMode !== 'disabled' && row.hour) {
         payload.hour = row.hour
       }
+      if (row.note && row.note.trim()) {
+        payload.note = row.note.trim()
+      }
+      pendingEntries.push({ rowIdx: i, payload })
+    }
+
+    if (pendingEntries.length === 0) {
+      onClose()
+      return
+    }
+
+    setSubmitting(true)
+    setProgress({ current: 0, total: pendingEntries.length })
+
+    let successCount = 0
+    let failCount = 0
+    const CHUNK_SIZE = 500
+
+    for (let start = 0; start < pendingEntries.length; start += CHUNK_SIZE) {
+      const chunk = pendingEntries.slice(start, start + CHUNK_SIZE)
+      setRows((prev) =>
+        prev.map((r, idx) =>
+          chunk.some((c) => c.rowIdx === idx) ? { ...r, status: 'pending', error: undefined } : r,
+        ),
+      )
 
       try {
-        await createFactoryTabRecord(payload)
-        updateRow(i, { status: 'success', error: undefined })
-        successCount++
+        const res = await createFactoryTabRecordsBulk(
+          tab.id,
+          chunk.map((c) => c.payload),
+        )
+        const byLocalIdx = new Map(res.results.map((item) => [item.index, item]))
+        setRows((prev) =>
+          prev.map((r, idx) => {
+            const localPos = chunk.findIndex((c) => c.rowIdx === idx)
+            if (localPos < 0) return r
+            const outcome = byLocalIdx.get(localPos)
+            if (outcome?.ok) {
+              return { ...r, status: 'success', error: undefined }
+            }
+            return { ...r, status: 'error', error: outcome?.error || 'خطا در ثبت' }
+          }),
+        )
+        successCount += res.created_count
+        failCount += res.failed_count
       } catch (e: any) {
-        failCount++
-        const errMsg =
-          e?.response?.data?.errors?.detail ||
-          e?.response?.data?.detail ||
-          (typeof e?.response?.data === 'string' ? e.response.data : null) ||
-          e?.message ||
-          'خطا در ثبت'
-        updateRow(i, { status: 'error', error: typeof errMsg === 'string' ? errMsg : JSON.stringify(errMsg) })
+        failCount += chunk.length
+        const errMsg = e instanceof Error ? e.message : 'خطا در ثبت گروهی'
+        setRows((prev) =>
+          prev.map((r, idx) =>
+            chunk.some((c) => c.rowIdx === idx) ? { ...r, status: 'error', error: errMsg } : r,
+          ),
+        )
       }
+
+      setProgress({
+        current: Math.min(start + chunk.length, pendingEntries.length),
+        total: pendingEntries.length,
+      })
     }
 
     setSubmitting(false)
@@ -685,8 +670,11 @@ export default function BulkRecordModal({ open, onClose, tab, schema: propSchema
       onSuccess()
       onClose()
     } else {
-      notify(`${successCount} رکورد با موفقیت ثبت شد، ولی ${failCount} رکورد با خطا مواجه شد. ردیف‌های خطا را بررسی کنید.`, 'error')
-      onSuccess()
+      notify(
+        `${successCount} رکورد با موفقیت ثبت شد، ولی ${failCount} رکورد با خطا مواجه شد. ردیف‌های خطا را بررسی کنید.`,
+        'error',
+      )
+      if (successCount > 0) onSuccess()
     }
   }
 
@@ -882,12 +870,23 @@ export default function BulkRecordModal({ open, onClose, tab, schema: propSchema
               {/* کلید دانلود قالب اکسل پیش‌فرض */}
               <button
                 type="button"
-                onClick={handleDownloadTemplate}
+                onClick={() => handleDownloadTemplate()}
                 className="btn-ghost !h-8.5 !px-2.5 text-xs font-bold border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-900/50"
-                title="دانلود قالب اکسل نمونه با فرمت صحیح تاریخ شمسی اسلش‌دار و سرستون‌ها"
+                title="دانلود قالب اکسل نمونه با چینش و فرمت تاریخ تنظیم‌شده"
               >
                 <Download className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                 <span>قالب اکسل پیش‌فرض</span>
+              </button>
+
+              {/* کلید مدیریت قالب اکسل و فرمت تاریخ */}
+              <button
+                type="button"
+                onClick={() => setTemplateModalOpen(true)}
+                className="btn-ghost !h-8.5 !px-2.5 text-xs font-bold border border-indigo-300 bg-indigo-50 text-indigo-800 hover:bg-indigo-100 dark:border-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300 dark:hover:bg-indigo-900/50"
+                title="مدیریت چینش ستون‌ها، عنوان سرستون‌ها و فرمت تاریخ اکسل"
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+                <span>مدیریت قالب و تاریخ</span>
               </button>
 
               {/* ورودی مخفی فایل اکسل */}
@@ -950,11 +949,16 @@ export default function BulkRecordModal({ open, onClose, tab, schema: propSchema
             </div>
           </div>
 
-          {/* راهنمای تاریخ شمسی با اسلش */}
-          <div className="flex items-center gap-2 rounded-xl bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800 border border-amber-200 dark:bg-amber-950/30 dark:text-amber-300 dark:border-amber-800/60">
-            <Info className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
-            <span>
-              <strong>ورود تاریخ شمسی با اسلش (/):</strong> تاریخ‌ها را به شکل شمسی با علامت اسلش وارد کنید (مثال: <code className="font-mono font-bold bg-white/70 dark:bg-black/30 px-1 rounded">1403/08/30</code>). سیستم به طور خودکار تاریخ‌های واردشده از اکسل، پیست یا تایپ دستی را با اسلش تطبیق داده و خروجی‌ها را محاسبه می‌کند.
+          {/* راهنمای تاریخ و قالب اکسل */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800 border border-amber-200 dark:bg-amber-950/30 dark:text-amber-300 dark:border-amber-800/60">
+            <div className="flex items-center gap-2">
+              <Info className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+              <span>
+                <strong>ورود منعطف اکسل و تاریخ:</strong> از دکمه «مدیریت قالب و تاریخ» می‌توانید ترتیب/سرستون‌های قالب و فرمت تاریخ را تنظیم کنید. هنگام آپلود اکسل، ستون‌های اضافی به‌صورت خودکار نادیده گرفته می‌شوند.
+              </span>
+            </div>
+            <span className="rounded-lg bg-white/80 px-2 py-0.5 text-[11px] font-bold text-amber-900 dark:bg-slate-900/60 dark:text-amber-200">
+              فرمت قالب: {EXCEL_DATE_FORMAT_OPTIONS.find((o) => o.value === excelConfig.templateDateFormat)?.example}
             </span>
           </div>
 
@@ -1028,6 +1032,11 @@ export default function BulkRecordModal({ open, onClose, tab, schema: propSchema
                       </div>
                     </th>
                   ))}
+
+                  {/* توضیحات */}
+                  <th className="min-w-[150px] px-3 py-3 font-extrabold text-slate-700 dark:text-slate-200">
+                    <span>توضیحات</span>
+                  </th>
 
                   {/* ستون‌های خروجی‌های محاسبه‌شده زنده (سبز زمردی) */}
                   {outputsList.map((out) => (
@@ -1114,9 +1123,8 @@ export default function BulkRecordModal({ open, onClose, tab, schema: propSchema
                               })
                             }}
                             onBlur={() => {
-                              const p = parseJalaliSlash(row.date_from)
-                              if (p) {
-                                const formatted = formatJalaliSlash(p[0], p[1], p[2])
+                              const formatted = parseExcelDateWithFormat(row.date_from, excelConfig.importDateFormat)
+                              if (formatted) {
                                 updateRow(rIdx, {
                                   date_from: formatted,
                                   date_to: isDaily ? formatted : row.date_to,
@@ -1150,9 +1158,9 @@ export default function BulkRecordModal({ open, onClose, tab, schema: propSchema
                                 updateRow(rIdx, { date_to: val })
                               }}
                               onBlur={() => {
-                                const p = parseJalaliSlash(row.date_to)
-                                if (p) {
-                                  updateRow(rIdx, { date_to: formatJalaliSlash(p[0], p[1], p[2]) })
+                                const formatted = parseExcelDateWithFormat(row.date_to, excelConfig.importDateFormat)
+                                if (formatted) {
+                                  updateRow(rIdx, { date_to: formatted })
                                 }
                               }}
                             />
@@ -1256,6 +1264,17 @@ export default function BulkRecordModal({ open, onClose, tab, schema: propSchema
                           </td>
                         )
                       })}
+
+                      {/* توضیحات */}
+                      <td className="px-2 py-2">
+                        <input
+                          type="text"
+                          placeholder="توضیحات (اختیاری)"
+                          className="w-full h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-800 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                          value={row.note}
+                          onChange={(e) => updateRow(rIdx, { note: e.target.value })}
+                        />
+                      </td>
 
                       {/* خروجی‌های داینامیک محاسبه‌شده زنده */}
                       {outputsList.map((out) => {
@@ -1443,7 +1462,7 @@ export default function BulkRecordModal({ open, onClose, tab, schema: propSchema
             </div>
             <button
               type="button"
-              onClick={handleDownloadTemplate}
+              onClick={() => handleDownloadTemplate()}
               className="btn-secondary !h-7.5 !px-2.5 text-xs font-bold border-emerald-400 bg-white text-emerald-800 hover:bg-emerald-100"
             >
               <Download className="h-3.5 w-3.5" /> دانلود قالب اکسل نمونه
@@ -1462,6 +1481,83 @@ export default function BulkRecordModal({ open, onClose, tab, schema: propSchema
           </div>
         </div>
       </Modal>
+
+      <BulkTemplateManagerModal
+        open={templateModalOpen}
+        onClose={() => setTemplateModalOpen(false)}
+        config={excelConfig}
+        setConfig={setExcelConfig}
+        fields={availableFields}
+        onSave={() => {
+          saveExcelConfig(tab.id, excelConfig)
+          setTemplateModalOpen(false)
+          notify('تنظیمات قالب اکسل و فرمت تاریخ ذخیره شد')
+        }}
+        onReset={() => {
+          clearSavedExcelConfig(tab.id)
+          const def = buildDefaultExcelConfig(availableFields)
+          setExcelConfig(def)
+          notify('قالب اکسل به حالت پیش‌فرض بازگردانی شد')
+        }}
+        onSaveAndDownload={() => {
+          saveExcelConfig(tab.id, excelConfig)
+          setTemplateModalOpen(false)
+          handleDownloadTemplate(excelConfig)
+        }}
+      />
+
+      <BulkImportMappingModal
+        pending={pendingImport}
+        setPending={setPendingImport}
+        onClose={() => setPendingImport(null)}
+        fields={availableFields}
+        displayDateFormat={excelConfig.templateDateFormat}
+        onToggleHeader={(hasHeader) => {
+          setPendingImport((prev) => {
+            if (!prev) return null
+            const maxCols = prev.rawRows.reduce((m, r) => Math.max(m, r.length), 0)
+            const headers = hasHeader ? prev.rawRows[0]?.map((h) => String(h ?? '').trim()) : undefined
+            const mapping = guessColumnMapping(headers, maxCols, excelConfig, availableFields)
+            return { ...prev, hasHeader, mapping }
+          })
+        }}
+        onConfirm={() => {
+          if (!pendingImport) return
+          const dataRows = pendingImport.hasHeader
+            ? pendingImport.rawRows.slice(1)
+            : pendingImport.rawRows
+          if (pendingImport.saveAsDefault) {
+            const headerRow = pendingImport.hasHeader ? pendingImport.rawRows[0] : undefined
+            const mappedOrder = pendingImport.mapping.filter(Boolean)
+            const newCols = mappedOrder.map((key) => {
+              const colIdx = pendingImport.mapping.indexOf(key)
+              const existing = excelConfig.columns.find((c) => c.key === key)
+              const hText = headerRow ? String(headerRow[colIdx] ?? '').trim() : ''
+              return {
+                key,
+                header: hText || existing?.header || key,
+                enabled: true,
+              }
+            })
+            const nextCfg = mergeExcelConfig(
+              {
+                ...excelConfig,
+                importDateFormat: pendingImport.dateFormat,
+                columns: [
+                  ...newCols,
+                  ...excelConfig.columns
+                    .filter((c) => !mappedOrder.includes(c.key))
+                    .map((c) => ({ ...c, enabled: false })),
+                ],
+              },
+              availableFields,
+            )
+            setExcelConfig(nextCfg)
+            saveExcelConfig(tab.id, nextCfg)
+          }
+          applyMappedExcelRows(dataRows, pendingImport.mapping, pendingImport.dateFormat)
+        }}
+      />
     </>
   )
 }

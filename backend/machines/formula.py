@@ -11,7 +11,17 @@
 import math
 import re
 
-__all__ = ["FormulaError", "validate_expr", "variables", "evaluate", "FormulaParser"]
+__all__ = [
+    "FormulaError",
+    "LOOKUP_FUNCTIONS",
+    "validate_expr",
+    "compile_expr",
+    "variables",
+    "analyze_variables",
+    "evaluate",
+    "evaluate_ast",
+    "FormulaParser",
+]
 
 
 class FormulaError(ValueError):
@@ -77,6 +87,67 @@ _FUNCTION_ARITY = {
     "sign": (1, 1),
     "if": (3, 3),
 }
+
+LOOKUP_FUNCTIONS = {
+    "lookup": (1, None),
+    "lookup_last": (1, None),
+    "lookup_first": (1, None),
+    "lookup_sum": (1, None),
+    "lookup_avg": (1, None),
+    "lookup_min": (1, None),
+    "lookup_max": (1, None),
+    "lookup_count": (1, None),
+    "lookup_or": (2, None),
+}
+
+_DIGIT_TRANS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+
+
+def _norm_text(value):
+    return str(value).translate(_DIGIT_TRANS).replace("ي", "ی").replace("ك", "ک").strip()
+
+
+def _compare_values(op, left, right):
+    if left is None or right is None:
+        return 0.0
+    if isinstance(left, bool) or isinstance(right, bool):
+        raise FormulaError("مقدار بولی مجاز نیست.")
+    if isinstance(left, str) or isinstance(right, str):
+        if isinstance(left, (int, float)) or isinstance(right, (int, float)):
+            num_val = left if isinstance(left, (int, float)) else right
+            str_val = right if isinstance(left, (int, float)) else left
+            try:
+                parsed = float(_norm_text(str_val))
+                if math.isinf(parsed) or math.isnan(parsed):
+                    raise ValueError
+                if isinstance(left, str):
+                    left_cmp, right_cmp = parsed, float(num_val)
+                else:
+                    left_cmp, right_cmp = float(num_val), parsed
+            except ValueError:
+                if op == "==":
+                    return 0.0
+                if op == "!=":
+                    return 1.0
+                raise FormulaError("امکان مقایسه عددی بین عدد و متن وجود ندارد.")
+        else:
+            left_cmp, right_cmp = _norm_text(left), _norm_text(right)
+    else:
+        left_cmp, right_cmp = _num(left), _num(right)
+
+    if op == "==":
+        return 1.0 if left_cmp == right_cmp else 0.0
+    if op == "!=":
+        return 1.0 if left_cmp != right_cmp else 0.0
+    if op == "<":
+        return 1.0 if left_cmp < right_cmp else 0.0
+    if op == "<=":
+        return 1.0 if left_cmp <= right_cmp else 0.0
+    if op == ">":
+        return 1.0 if left_cmp > right_cmp else 0.0
+    if op == ">=":
+        return 1.0 if left_cmp >= right_cmp else 0.0
+    raise FormulaError(f"عملگر مقایسه ناشناخته «{op}».")
 
 
 def _domain():
@@ -152,6 +223,32 @@ def _tokenize(expr):
         ch = expr[pos]
         if ch.isspace():
             pos += 1
+            continue
+        if ch in ('"', "'"):
+            quote = ch
+            pos += 1
+            chars = []
+            closed = False
+            while pos < n:
+                c = expr[pos]
+                if c == "\\":
+                    pos += 1
+                    if pos >= n:
+                        break
+                    chars.append(expr[pos])
+                    pos += 1
+                elif c == quote:
+                    closed = True
+                    pos += 1
+                    break
+                else:
+                    chars.append(c)
+                    pos += 1
+            if not closed:
+                raise FormulaError("رشته در فرمول بسته نشده است (نقل‌قول باز).")
+            tokens.append(Token("STR", "".join(chars)))
+            if len(tokens) > MAX_TOKENS:
+                raise FormulaError(f"فرمول بیش از حد طولانی است (بیش از {MAX_TOKENS} توکن).")
             continue
         m = _TOKEN_RE.match(expr, pos)
         if not m or m.end() == pos:
@@ -292,6 +389,9 @@ class FormulaParser:
         if tok.kind == "NUM":
             self._next()
             return Node("NUM", tok.value)
+        if tok.kind == "STR":
+            self._next()
+            return Node("STR", tok.value)
         if tok.kind == "OP" and tok.value == "(":
             self._next()
             if self._peek().kind == "OP" and self._peek().value == ")":
@@ -325,8 +425,27 @@ class FormulaParser:
                             raise FormulaError(f"ویرگول اضافی قبل از «)» در فراخوانی تابع «{parts[0]}».")
                         args.append(self._comparison())
                 self._expect_op(")")
+                fn_lower = parts[0].lower()
+                if len(parts) == 1 and fn_lower in LOOKUP_FUNCTIONS:
+                    lo, hi = LOOKUP_FUNCTIONS[fn_lower]
+                    if len(args) < lo or (hi is not None and len(args) > hi):
+                        raise FormulaError(
+                            f"تابع «{fn_lower}» حداقل {lo} آرگومان می‌خواهد ولی {len(args)} داده شده."
+                        )
+                    target_idx = 1 if fn_lower == "lookup_or" else 0
+                    target_node = args[target_idx]
+                    if target_node.kind != "VAR":
+                        raise FormulaError(
+                            f"آرگومان هدف در تابع «{fn_lower}» باید نام فیلد تب مقصد (مثلاً goods_list.price) باشد."
+                        )
+                    if fn_lower != "lookup_count" and "." not in target_node.value:
+                        raise FormulaError(
+                            f"آرگومان هدف در تابع «{fn_lower}» باید به شکل «کلیدتب.کلیدفیلد» باشد."
+                        )
+                    return Node("CALL", fn_lower, left=args)
                 if len(parts) != 1 or parts[0] not in _FUNCTIONS:
-                    raise FormulaError(f"تابع ناشناخته «{parts[0]}» در فرمول — توابع مجاز: {', '.join(sorted(_FUNCTIONS))}.")
+                    allowed_fns = sorted(set(_FUNCTIONS) | set(LOOKUP_FUNCTIONS))
+                    raise FormulaError(f"تابع ناشناخته «{parts[0]}» در فرمول — توابع مجاز: {', '.join(allowed_fns)}.")
                 lo, hi = _FUNCTION_ARITY[parts[0]]
                 if hi is None:
                     if len(args) < lo:
@@ -361,71 +480,157 @@ class FormulaParser:
         walk(ast)
         return found
 
-    def evaluate(self, env):
-        ast = self.parse()
-        return self._eval(ast, env)
+    def analyze(self):
+        """استخراج متغیرهای مستقیم و فراخوانی‌های lookup برای اعتبارسنجی."""
+        direct_vars = set()
+        lookups = []
 
-    def _eval(self, node, env):
-        kind = node.kind
-        if kind == "NUM":
-            return node.value
-        if kind == "VAR":
-            if node.value not in env:
-                raise FormulaError(f"متغیر «{node.value}» در این آنالیز وجود ندارد — مقدار ورودی آن ثبت نشده است.")
-            return _num(env[node.value])
-        if kind == "UNARY":
-            v = self._eval(node.left, env)
-            return -v if node.value == "-" else v
-        if kind == "BINOP":
-            left = self._eval(node.left, env)
-            right = self._eval(node.right, env)
-            op = node.value
-            if op == "+":
-                r = left + right
-            elif op == "-":
-                r = left - right
-            elif op == "*":
-                r = left * right
-            elif op == "/":
-                if right == 0:
-                    raise FormulaError("تقسیم بر صفر در فرمول.")
-                r = left / right
-            elif op == "%":
-                if right == 0:
-                    raise FormulaError("تقسیم بر صفر در فرمول (باقیمانده).")
-                r = left % right
-            elif op == "^":
-                return _safe_pow(left, right)
-            elif op == "==":
-                return 1.0 if left == right else 0.0
-            elif op == "!=":
-                return 1.0 if left != right else 0.0
-            elif op == "<":
-                return 1.0 if left < right else 0.0
-            elif op == "<=":
-                return 1.0 if left <= right else 0.0
-            elif op == ">":
-                return 1.0 if left > right else 0.0
-            elif op == ">=":
-                return 1.0 if left >= right else 0.0
-            else:
-                raise FormulaError(f"عملگر ناشناخته «{op}».")
-            if math.isinf(r) or math.isnan(r):
-                raise FormulaError("نتیجه عمل حسابی نامعتبر است (بی‌نهایت/نامشخص).")
-            return r
-        if kind == "CALL":
-            fn = _FUNCTIONS[node.value]
-            args = [self._eval(a, env) for a in node.left]
-            try:
-                res = fn(*args)
-            except FormulaError:
-                raise
-            except (ValueError, ZeroDivisionError, OverflowError) as e:
-                raise FormulaError(f"خطا در محاسبه‌ی تابع «{node.value}»: {e}")
-            except Exception as e:
-                raise FormulaError(f"خطا در تابع «{node.value}»: {type(e).__name__}: {e}")
-            return _num(res)
-        raise FormulaError("گره ناشناخته در فرمول.")
+        def collect_vars(node, out_set, forbid_lookup=False):
+            if isinstance(node, list):
+                for child in node:
+                    collect_vars(child, out_set, forbid_lookup=forbid_lookup)
+                return
+            if node is None:
+                return
+            if node.kind == "CALL" and node.value in LOOKUP_FUNCTIONS:
+                if forbid_lookup:
+                    raise FormulaError("استفاده تودرتو از تابع lookup در شرط مجاز نیست.")
+            if node.kind == "VAR":
+                out_set.add(node.value)
+            collect_vars(node.left, out_set, forbid_lookup=forbid_lookup)
+            collect_vars(node.right, out_set, forbid_lookup=forbid_lookup)
+
+        def walk(node):
+            if isinstance(node, list):
+                for child in node:
+                    walk(child)
+                return
+            if node is None:
+                return
+            if node.kind == "CALL" and node.value in LOOKUP_FUNCTIONS:
+                args = node.left or []
+                default_vars = set()
+                if node.value == "lookup_or":
+                    walk(args[0])
+                    collect_vars(args[0], default_vars)
+                    target_idx = 1
+                else:
+                    target_idx = 0
+                target_var = args[target_idx].value
+                cond_vars = set()
+                for cond_node in args[target_idx + 1 :]:
+                    collect_vars(cond_node, cond_vars, forbid_lookup=True)
+                lookups.append({
+                    "func": node.value,
+                    "target": target_var,
+                    "cond_vars": cond_vars,
+                    "default_vars": default_vars,
+                })
+                return
+            if node.kind == "VAR":
+                direct_vars.add(node.value)
+            walk(node.left)
+            walk(node.right)
+
+        ast = self.parse()
+        walk(ast)
+        return {"direct_vars": direct_vars, "lookups": lookups}
+
+    def evaluate(self, env, lookup_resolver=None):
+        ast = self.parse()
+        return _num(_eval_ast(ast, env, lookup_resolver=lookup_resolver))
+
+
+def _eval_ast(node, env, lookup_resolver=None, missing_as_none=False):
+    kind = node.kind
+    if kind == "NUM":
+        return node.value
+    if kind == "STR":
+        return node.value
+    if kind == "VAR":
+        if node.value not in env:
+            if missing_as_none:
+                return None
+            raise FormulaError(f"متغیر «{node.value}» در این آنالیز وجود ندارد — مقدار ورودی آن ثبت نشده است.")
+        val = env[node.value]
+        if val is None:
+            if missing_as_none:
+                return None
+            raise FormulaError(f"مقدار متغیر «{node.value}» خالی است.")
+        if isinstance(val, bool):
+            raise FormulaError("مقدار بولی مجاز نیست.")
+        if isinstance(val, str):
+            return val
+        return _num(val)
+    if kind == "UNARY":
+        v = _num(_eval_ast(node.left, env, lookup_resolver=lookup_resolver, missing_as_none=missing_as_none))
+        return -v if node.value == "-" else v
+    if kind == "BINOP":
+        op = node.value
+        if op in ("==", "!=", "<", "<=", ">", ">="):
+            left = _eval_ast(node.left, env, lookup_resolver=lookup_resolver, missing_as_none=missing_as_none)
+            right = _eval_ast(node.right, env, lookup_resolver=lookup_resolver, missing_as_none=missing_as_none)
+            return _compare_values(op, left, right)
+        left = _num(_eval_ast(node.left, env, lookup_resolver=lookup_resolver, missing_as_none=missing_as_none))
+        right = _num(_eval_ast(node.right, env, lookup_resolver=lookup_resolver, missing_as_none=missing_as_none))
+        if op == "+":
+            r = left + right
+        elif op == "-":
+            r = left - right
+        elif op == "*":
+            r = left * right
+        elif op == "/":
+            if right == 0:
+                raise FormulaError("تقسیم بر صفر در فرمول.")
+            r = left / right
+        elif op == "%":
+            if right == 0:
+                raise FormulaError("تقسیم بر صفر در فرمول (باقیمانده).")
+            r = left % right
+        elif op == "^":
+            return _safe_pow(left, right)
+        else:
+            raise FormulaError(f"عملگر ناشناخته «{op}».")
+        if math.isinf(r) or math.isnan(r):
+            raise FormulaError("نتیجه عمل حسابی نامعتبر است (بی‌نهایت/نامشخص).")
+        return r
+    if kind == "CALL":
+        if node.value in LOOKUP_FUNCTIONS:
+            if lookup_resolver is None:
+                raise FormulaError(f"تابع «{node.value}» در این بخش پشتیبانی نمی‌شود.")
+            eval_fn = lambda sub_node, sub_env, man=False: _eval_ast(  # noqa: E731
+                sub_node, sub_env, lookup_resolver=lookup_resolver, missing_as_none=man
+            )
+            return _num(lookup_resolver(node.value, node.left, env, eval_fn))
+        if node.value == "if":
+            cond_val = _num(_eval_ast(node.left[0], env, lookup_resolver=lookup_resolver, missing_as_none=missing_as_none))
+            branch = node.left[1] if cond_val != 0 else node.left[2]
+            return _num(_eval_ast(branch, env, lookup_resolver=lookup_resolver, missing_as_none=missing_as_none))
+        fn = _FUNCTIONS[node.value]
+        args = [
+            _num(_eval_ast(a, env, lookup_resolver=lookup_resolver, missing_as_none=missing_as_none))
+            for a in node.left
+        ]
+        try:
+            res = fn(*args)
+        except FormulaError:
+            raise
+        except (ValueError, ZeroDivisionError, OverflowError) as e:
+            raise FormulaError(f"خطا در محاسبه‌ی تابع «{node.value}»: {e}")
+        except Exception as e:
+            raise FormulaError(f"خطا در تابع «{node.value}»: {type(e).__name__}: {e}")
+        return _num(res)
+    raise FormulaError("گره ناشناخته در فرمول.")
+
+
+def compile_expr(expr):
+    """تجزیه‌ی یک‌باره فرمول به AST برای ارزیابی سریع روی تعداد زیاد رکورد."""
+    return FormulaParser(str(expr).strip()).parse()
+
+
+def evaluate_ast(ast, env, lookup_resolver=None):
+    """ارزیابی امن AST از پیش کامپایل‌شده."""
+    return _num(_eval_ast(ast, env, lookup_resolver=lookup_resolver))
 
 
 def validate_expr(expr):
@@ -441,6 +646,11 @@ def variables(expr):
     return FormulaParser(str(expr).strip()).variables()
 
 
-def evaluate(expr, env):
+def analyze_variables(expr):
+    """تحلیل ساختار متغیرهای فرمول (شامل متغیرهای مستقیم و فراخوانی‌های lookup)."""
+    return FormulaParser(str(expr).strip()).analyze()
+
+
+def evaluate(expr, env, lookup_resolver=None):
     """ارزیابی امن فرمول با محیط مقادیر (dict از نام متغیر به عدد)."""
-    return FormulaParser(str(expr).strip()).evaluate(env)
+    return FormulaParser(str(expr).strip()).evaluate(env, lookup_resolver=lookup_resolver)

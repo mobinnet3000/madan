@@ -384,6 +384,7 @@ export default function FactoryTabs() {
     aggregatedOutputs: DayAggregatedOutput[]
     lineNames: string[]
     contractorNames: string[]
+    errorCount: number
   }
 
   const groupedByDay = useMemo(() => {
@@ -401,11 +402,15 @@ export default function FactoryTabs() {
           aggregatedOutputs: [],
           lineNames: [],
           contractorNames: [],
+          errorCount: 0,
         }
         map.set(d, g)
         groups.push(g)
       }
       g.records.push(rec)
+      if (Object.values(rec.outputs || {}).some((val) => typeof val === 'string')) {
+        g.errorCount += 1
+      }
       if (rec.line?.name && !g.lineNames.includes(rec.line.name)) g.lineNames.push(rec.line.name)
       if (rec.contractor?.name && !g.contractorNames.includes(rec.contractor.name)) g.contractorNames.push(rec.contractor.name)
     }
@@ -839,38 +844,45 @@ export default function FactoryTabs() {
                                 )}
                                 <td className="px-4 py-3">
                                   <div className="flex max-w-[460px] flex-wrap gap-1.5">
-                                    {g.aggregatedOutputs.length === 0 ? (
+                                    {g.aggregatedOutputs.length === 0 && g.errorCount === 0 ? (
                                       <span className="text-xs text-slate-400">—</span>
                                     ) : (
-                                      g.aggregatedOutputs.map((item) => (
-                                        <button
-                                          key={item.key}
-                                          type="button"
-                                          onClick={(e) => {
-                                            e.stopPropagation()
-                                            cycleAggMode(item.key, item.name)
-                                          }}
-                                          className="group/chip inline-flex items-center gap-1 rounded-xl border border-brand-200 bg-white px-2 py-1 text-xs font-medium text-brand-900 shadow-2xs transition hover:border-brand-500 hover:bg-brand-50/70 hover:shadow-xs dark:border-brand-800 dark:bg-slate-900 dark:text-brand-300 dark:hover:border-brand-600 dark:hover:bg-slate-800 cursor-pointer"
-                                          title={`حالت محاسبه: ${item.modeLabel} (${item.name}) — برای تغییر سریع حالت کلیک کنید`}
-                                        >
-                                          <span className="text-ink-500 dark:text-slate-400">
-                                            {hasMultiple && (
-                                              <span className="font-bold text-brand-700 dark:text-brand-300">
-                                                {item.modeLabel}{' '}
+                                      <>
+                                        {g.aggregatedOutputs.map((item) => (
+                                          <button
+                                            key={item.key}
+                                            type="button"
+                                            onClick={(e) => {
+                                              e.stopPropagation()
+                                              cycleAggMode(item.key, item.name)
+                                            }}
+                                            className="group/chip inline-flex items-center gap-1 rounded-xl border border-brand-200 bg-white px-2 py-1 text-xs font-medium text-brand-900 shadow-2xs transition hover:border-brand-500 hover:bg-brand-50/70 hover:shadow-xs dark:border-brand-800 dark:bg-slate-900 dark:text-brand-300 dark:hover:border-brand-600 dark:hover:bg-slate-800 cursor-pointer"
+                                            title={`حالت محاسبه: ${item.modeLabel} (${item.name}) — برای تغییر سریع حالت کلیک کنید`}
+                                          >
+                                            <span className="text-ink-500 dark:text-slate-400">
+                                              {hasMultiple && (
+                                                <span className="font-bold text-brand-700 dark:text-brand-300">
+                                                  {item.modeLabel}{' '}
+                                                </span>
+                                              )}
+                                              {item.name}:
+                                            </span>
+                                            <span className="font-bold text-brand-600 dark:text-brand-400">
+                                              {formatNumber(item.value, 2)}
+                                            </span>
+                                            {item.unit && (
+                                              <span className="text-[10px] text-slate-400 dark:text-slate-500">
+                                                {item.unit}
                                               </span>
                                             )}
-                                            {item.name}:
+                                          </button>
+                                        ))}
+                                        {g.errorCount > 0 && (
+                                          <span className="inline-flex items-center rounded-xl border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] font-bold text-rose-700 dark:border-rose-900/50 dark:bg-rose-950/40 dark:text-rose-300">
+                                            {formatNumber(g.errorCount)} رکورد با خطا
                                           </span>
-                                          <span className="font-bold text-brand-600 dark:text-brand-400">
-                                            {formatNumber(item.value, 2)}
-                                          </span>
-                                          {item.unit && (
-                                            <span className="text-[10px] text-slate-400 dark:text-slate-500">
-                                              {item.unit}
-                                            </span>
-                                          )}
-                                        </button>
-                                      ))
+                                        )}
+                                      </>
                                     )}
                                   </div>
                                 </td>
@@ -916,9 +928,19 @@ export default function FactoryTabs() {
                                   <td className="px-4 py-2.5">
                                     <div className="flex max-w-[380px] flex-wrap gap-1">
                                       {Object.entries(p.outputs || {}).map(([k, v]) => (
-                                        <span key={k} className="chip text-[11px]" title={k}>
-                                          {tabOutputLabel(selectedTab, k)}: <span className="font-semibold text-brand-600 dark:text-brand-400">{formatNumber(v, 2)}</span>
-                                        </span>
+                                        typeof v === 'string' ? (
+                                          <span
+                                            key={k}
+                                            className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[11px] text-rose-700 dark:border-rose-900/50 dark:bg-rose-950/40 dark:text-rose-300"
+                                            title={v}
+                                          >
+                                            {tabOutputLabel(selectedTab, k)}: <span className="font-semibold">{v}</span>
+                                          </span>
+                                        ) : (
+                                          <span key={k} className="chip text-[11px]" title={k}>
+                                            {tabOutputLabel(selectedTab, k)}: <span className="font-semibold text-brand-600 dark:text-brand-400">{formatNumber(v, 2)}</span>
+                                          </span>
+                                        )
                                       ))}
                                     </div>
                                     {p.linked_records_detail?.length ? (

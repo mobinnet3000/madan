@@ -366,10 +366,27 @@ class FactoryTabInputSerializer(serializers.ModelSerializer):
         return attrs
 
 
+def _normalize_output_conditions(raw_conds):
+    if not isinstance(raw_conds, dict):
+        return {}
+    conds = dict(raw_conds)
+    on_err = conds.get("on_error")
+    if on_err is not None and on_err not in ("error", "store_error"):
+        raise serializers.ValidationError(
+            {"conditions": "مقدار on_error باید یکی از error یا store_error باشد."}
+        )
+    if on_err == "error":
+        conds.pop("on_error", None)
+    return conds
+
+
 class FactoryTabOutputSerializer(serializers.ModelSerializer):
     class Meta:
         model = FactoryTabOutput
         fields = ["id", "key", "name", "unit", "formula", "order", "conditions"]
+
+    def validate_conditions(self, value):
+        return _normalize_output_conditions(value)
 
 
 class FactoryTabSerializer(serializers.ModelSerializer):
@@ -516,7 +533,7 @@ def _sync_tab_outputs(instance, items):
             "unit": item.get("unit", ""),
             "formula": formula,
             "order": item.get("order", idx),
-            "conditions": item.get("conditions") if isinstance(item.get("conditions"), dict) else {},
+            "conditions": _normalize_output_conditions(item.get("conditions")),
         }
         if key in existing:
             for f, v in defaults.items():
