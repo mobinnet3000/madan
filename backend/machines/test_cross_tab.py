@@ -385,6 +385,48 @@ class CrossTabSqlLookupTests(FactoryFixtureMixin, TestCase):
         )
         self.assertEqual(out_late["total"], 6000.0)
 
+    def test_lookup_ignores_extra_and_missing_spaces(self):
+        # رکورد مرجع با فاصله اضافی و نیم‌فاصله ذخیره شده است
+        self.goods.records.create(
+            line=self.line1,
+            date_from="2026-04-10",
+            date_to="2026-04-10",
+            inputs={"item_name": " سنگ  شکن\u200c فکی ", "price": 7500},
+            outputs={},
+        )
+        # تست شرط اول (ایندکس O(1)) بدون فاصله
+        _, out1 = validate_and_compute(
+            self.sales,
+            {"inputs": {"item_name": "سنگشکنفکی", "count": 2}},
+            line=self.line1,
+            date_from="2026-04-10",
+            date_to="2026-04-10",
+        )
+        self.assertEqual(out1["unit_price"], 7500.0)
+        self.assertEqual(out1["total_price"], 15000.0)
+
+        # تست شرط دوم غیر ایندکسی (پس از شرط تاریخ) با فاصله متفاوت
+        dated_tab = _make_tab(
+            self.fac1,
+            "dated-space-sales",
+            "فروش بدون فاصله",
+            [("item_name", "نام جنس", "text"), ("count", "تعداد", "number")],
+            [
+                (
+                    "total",
+                    "کل",
+                    "lookup(goods_list.price, goods_list.date_from <= date_from, goods_list.item_name == item_name) * count",
+                )
+            ],
+        )
+        _, out2 = validate_and_compute(
+            dated_tab,
+            {"inputs": {"item_name": "سنگ شکن فکی", "count": 4}},
+            date_from="2026-04-15",
+            date_to="2026-04-15",
+        )
+        self.assertEqual(out2["total"], 30000.0)
+
     def test_lookup_store_error_mode_and_propagation(self):
         # حالت پیش‌فرض ("error"): خطا می‌دهد و ثبت را متوقف می‌کند
         with self.assertRaises(ValueError):
@@ -481,3 +523,74 @@ class CrossTabSqlLookupTests(FactoryFixtureMixin, TestCase):
             format="json",
         )
         self.assertEqual(denied.status_code, 403)
+
+    def test_output_error_fallback_modes_and_custom_messages(self):
+        unit_out = self.sales.outputs.get(key="unit_price")
+        total_out = self.sales.outputs.get(key="total_price")
+
+        # ۱) حالت error با پیام دلخواه
+        unit_out.conditions = {"on_error": "error", "error_message": "نرخ این کالا در تب مرجع موجود نیست"}
+        unit_out.save()
+        with self.assertRaises(ValueError) as ctx:
+            validate_and_compute(self.sales, {"inputs": {"item_name": "ناموجود", "count": 2}})
+        self.assertEqual(str(ctx.exception), "نرخ این کالا در تب مرجع موجود نیست")
+
+        # ۲) حالت zero -> ذخیره صفر و محاسبه درست خروجی وابسته با صفر
+        unit_out.conditions = {"on_error": "zero"}
+        unit_out.save()
+        total_out.conditions = {"on_error": "zero"}
+        total_out.save()
+        FactoryTabOutput.objects.create(
+            tab=self.sales,
+            key="dep_zero",
+            name="وابسته به صفر",
+            formula="unit_price * count",
+        )
+        _, out_zero = validate_and_compute(self.sales, {"inputs": {"item_name": "ناموجود", "count": 3}})
+        self.assertEqual(out_zero["unit_price"], 0.0)
+        self.assertEqual(out_zero["total_price"], 0.0)
+        self.assertEqual(out_zero["dep_zero"], 0.0)
+
+        # ۳) حالت empty -> ذخیره None برای خروجی خطادار و اجرای سیاست خروجی دوم
+        unit_out.conditions = {"on_error": "empty"}
+        unit_out.save()
+        total_out.conditions = {"on_error": "empty"}
+        total_out.save()
+        dep_zero = self.sales.outputs.get(key="dep_zero")
+        dep_zero.conditions = {"on_error": "empty"}
+        dep_zero.save()
+        _, out_empty = validate_and_compute(self.sales, {"inputs": {"item_name": "ناموجود", "count": 3}})
+        self.assertIsNone(out_empty["unit_price"])
+        self.assertIsNone(out_empty["total_price"])
+        self.assertIsNone(out_empty["dep_zero"])
+
+        # ۴) حالت custom عددی (با ارقام فارسی) -> ذخیره عدد و استفاده در فرمول بعدی (dep_zero و custom روی total_out)
+        unit_out.conditions = {"on_error": "custom", "error_value": "۲۵۰"}
+        unit_out.save()
+        total_out.conditions = {"on_error": "custom", "error_value": "۱۰۰۰"}
+        total_out.save()
+        dep_zero.conditions = {}
+        dep_zero.save()
+        _, out_custom_num = validate_and_compute(self.sales, {"inputs": {"item_name": "ناموجود", "count": 4}})
+        self.assertEqual(out_custom_num["unit_price"], 250.0)
+        self.assertEqual(out_custom_num["total_price"], 1000.0)
+        self.assertEqual(out_custom_num["dep_zero"], 1000.0)
+
+        # ۵) حالت custom متنی و store_error با متن خطای دلخواه
+        unit_out.conditions = {"on_error": "custom", "error_value": "نرخ توافقی"}
+        unit_out.save()
+        total_out.conditions = {"on_error": "store_error", "error_message": "به‌دلیل متنی بودن نرخ، جمع کل محاسبه نشد"}
+        total_out.save()
+        dep_zero.conditions = {"on_error": "custom", "error_value": "در انتظار قیمت"}
+        dep_zero.save()
+        _, out_custom_txt = validate_and_compute(self.sales, {"inputs": {"item_name": "ناموجود", "count": 4}})
+        self.assertEqual(out_custom_txt["unit_price"], "نرخ توافقی")
+        self.assertEqual(out_custom_txt["total_price"], "به‌دلیل متنی بودن نرخ، جمع کل محاسبه نشد")
+        self.assertEqual(out_custom_txt["dep_zero"], "در انتظار قیمت")
+
+        # ۶) اعتبارسنجی سریالایزر: custom بدون مقدار جایگزین رد می‌شود
+        from .serializers import FactoryTabOutputSerializer
+        ser = FactoryTabOutputSerializer(
+            data={"key": "x", "name": "تست", "unit": "", "formula": "count", "order": 0, "conditions": {"on_error": "custom", "error_value": ""}}
+        )
+        self.assertFalse(ser.is_valid())

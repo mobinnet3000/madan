@@ -247,6 +247,7 @@ export interface PendingExcelImport {
   mapping: string[]
   dateFormat: ExcelImportDateFormat
   saveAsDefault: boolean
+  date1904?: boolean
 }
 
 export function BulkImportMappingModal({
@@ -278,12 +279,29 @@ export function BulkImportMappingModal({
   )
 
   const dateColIdx = pending.mapping.findIndex((m) => m === 'date_from')
-  const rawSampleDate = dateColIdx >= 0 ? sampleRow[dateColIdx] : undefined
+  const firstNonEmptyDateRow =
+    dateColIdx >= 0
+      ? dataRows.find((r) => r[dateColIdx] !== undefined && r[dateColIdx] !== null && String(r[dateColIdx]).trim() !== '')
+      : undefined
+  const rawSampleDate = dateColIdx >= 0 ? firstNonEmptyDateRow?.[dateColIdx] : undefined
   const parsedSampleDate =
-    rawSampleDate !== undefined ? parseExcelDateWithFormat(rawSampleDate, pending.dateFormat) : null
+    rawSampleDate !== undefined
+      ? parseExcelDateWithFormat(rawSampleDate, pending.dateFormat, { date1904: pending.date1904 })
+      : null
   const previewSampleDate = parsedSampleDate
     ? formatJalaliSlashAs(parsedSampleDate, displayDateFormat)
     : null
+
+  let badDateCount = 0
+  if (dateColIdx >= 0) {
+    for (const r of dataRows) {
+      const cell = r[dateColIdx]
+      if (cell === undefined || cell === null || String(cell).trim() === '') continue
+      if (!parseExcelDateWithFormat(cell, pending.dateFormat, { date1904: pending.date1904 })) {
+        badDateCount += 1
+      }
+    }
+  }
 
   const ignoredCount = pending.mapping.filter((m) => !m).length
 
@@ -377,6 +395,17 @@ export function BulkImportMappingModal({
             )}
           </div>
         </div>
+
+        {dateColIdx < 0 && (
+          <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-300">
+            ستون «تاریخ» در جدول زیر به هیچ ستونی از اکسل متصل نشده است! اگر ستون تاریخ دارید، آن را از ستون «نگاشت به فیلد تب» انتخاب کنید.
+          </div>
+        )}
+        {dateColIdx >= 0 && badDateCount > 0 && (
+          <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 dark:border-rose-900/50 dark:bg-rose-950/30 dark:text-rose-300">
+            هشدار: تاریخ {badDateCount} ردیف از {dataRows.length} ردیف با فرمت انتخاب‌شده قابل خواندن نیست (نمونه بالا را بررسی کرده و «فرمت تاریخ در فایل اکسل» یا ستون تاریخ را اصلاح کنید).
+          </div>
+        )}
 
         <div className="max-h-[44vh] overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-700">
           <table className="min-w-full divide-y divide-slate-200 text-right text-xs dark:divide-slate-700">

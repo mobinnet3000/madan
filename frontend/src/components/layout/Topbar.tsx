@@ -3,8 +3,8 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { useFactory } from '../../store/FactoryContext'
 import { useAuth } from '../../store/AuthContext'
 import { classNames } from '../../utils'
-import { Building2, ChevronDown, RefreshCw, LogOut, User as UserIcon, Menu } from 'lucide-react'
-import { ROLE_BADGE, ROLE_LABELS } from '../../constants'
+import { ChevronDown, RefreshCw, LogOut, User as UserIcon, Menu } from 'lucide-react'
+import { BRAND_NAME_FA, PLATFORM_TITLE, ROLE_BADGE, ROLE_LABELS } from '../../constants'
 import { ThemeToggle } from '../ui/Theme'
 
 export default function Topbar({ onMenuClick }: { onMenuClick: () => void }) {
@@ -24,13 +24,18 @@ export default function Topbar({ onMenuClick }: { onMenuClick: () => void }) {
             <Menu className="h-5 w-5" />
           </button>
 
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#f5b452] to-[#efa73f] text-[#0f1821] shadow-xs">
-            <Building2 className="h-5 w-5" />
+          <div className="flex h-9 w-14 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-white px-1.5 shadow-2xs ring-1 ring-[#e4ddd2] dark:ring-slate-700">
+            <img
+              src="/madanco-logo.png"
+              alt="معدنکو"
+              className="h-8 w-full scale-125 object-contain"
+            />
           </div>
 
           <div>
-            <div className="text-[10px] font-bold text-slate-500 uppercase tracking-wider dark:text-slate-400">
-              کارخانه فعال
+            <div className="flex items-center gap-1.5 text-[10px] font-bold text-slate-500 tracking-wide dark:text-slate-400">
+              <span className="font-black text-[#c77817] dark:text-[#efa73f]">{BRAND_NAME_FA}</span>
+              <span className="hidden sm:inline">· {PLATFORM_TITLE}</span>
             </div>
             <div className="text-sm font-black text-[#0f1821] dark:text-slate-100">
               {selectedFactory?.name ?? 'در حال بارگذاری...'}

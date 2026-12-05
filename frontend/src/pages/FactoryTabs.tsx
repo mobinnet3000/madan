@@ -1,41 +1,53 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
-import { Plus, Pencil, Trash2, X, Filter, Loader2, Layers, BarChart3, ListChecks, Download, FileText, FileSpreadsheet, FileJson, Globe, ChevronDown, ChevronUp, Calendar, Activity, Settings2, TableProperties, SlidersHorizontal, LayoutDashboard } from 'lucide-react'
+import { Plus, Pencil, Trash2, X, Filter, Loader2, Layers, BarChart3, ListChecks, Download, FileText, FileSpreadsheet, FileJson, Globe, ChevronDown, ChevronUp, Activity, Settings2, TableProperties, SlidersHorizontal, LayoutDashboard, Search, Table2, LayoutList, HelpCircle, Lock } from 'lucide-react'
 import TabReportPanel from '../components/factoryTabs/TabReportPanel'
 import TabSettingsPanel, { TabIconBadge } from '../components/factoryTabs/TabSettingsPanel'
 import ReportBuilderPanel from '../components/factoryTabs/ReportBuilderPanel'
 import { TabRecordForm, type TabFormState } from '../components/factoryTabs/TabRecordForm'
 import BulkRecordModal from '../components/factoryTabs/BulkRecordModal'
-import DailyAggregationsModal, {
+import {
   type AggregationMode,
   AGGREGATION_MODES,
   getDefaultAggMode,
 } from '../components/factoryTabs/DailyAggregationsModal'
+import TabViewSettingsModal, {
+  type TabViewSettings,
+  DEFAULT_TAB_VIEW_SETTINGS,
+  loadTabViewSettings,
+  saveTabViewSettings,
+} from '../components/factoryTabs/TabViewSettingsModal'
 import { useFactory } from '../store/FactoryContext'
 import { useAuth } from '../store/AuthContext'
-import { hasPerm } from '../constants'
+import { hasPerm, hasTabPerm } from '../constants'
 import { useToast } from '../components/ui/Toast'
 import {
   createFactoryTabRecord,
   deleteFactoryTabRecord,
   fetchAllFactoryTabRecords,
+  getFactoryTabDailySummary,
   getFactoryTabRecords,
   getFactoryTabReports,
   getFactoryTabSchema,
   runFactoryTabReport,
   updateFactoryTabRecord,
+  type AggStatBucket,
+  type DailySummaryDay,
+  type DailySummaryResponse,
 } from '../api/factoryTabs'
 import type { FactoryTabBrief, FactoryTabRecord, FactoryTabRecordFilters, FactoryTabRecordPayload, FactoryTabReport, FactoryTabReportRun, FactoryTabSchema } from '../types'
 import { EmptyState, ErrorBanner, TableSkeleton } from '../components/ui/States'
 import Modal from '../components/ui/Modal'
 import Pagination from '../components/ui/Pagination'
 import JalaliDateInput from '../components/ui/JalaliDateInput'
-import { formatDate, formatDateWithWeekday, formatNumber, round2, todayISO } from '../utils'
+import JalaliQuickRangeBar from '../components/ui/JalaliQuickRangeBar'
+import { currentJalaliMonthRange, formatDate, formatDateWithWeekday, formatNumber, round2, todayISO } from '../utils'
 import { tabOutputLabel } from '../utils/outputLabels'
 import { exportData } from '../utils/exports'
 import type { ExportFormat } from '../utils/exports'
 import { addReportHistoryEntry } from '../features/reportHistory'
 import { buildTabReportPdf } from '../templates/pdf/reports/tabReport'
+import HighlightText from '../components/ui/HighlightText'
 
 const emptyForm: TabFormState = { tab: '', line: '', contractor: '', date_from: todayISO(), date_to: todayISO(), hour: '', note: '', values: {}, linked_records: {} }
 
@@ -44,17 +56,28 @@ export default function FactoryTabs() {
   const { selectedFactory, reload } = useFactory()
   const { user } = useAuth()
   const { notify } = useToast()
-  const canCreate = hasPerm(user?.permissions, 'factory-tabs.create')
-  const canEdit = hasPerm(user?.permissions, 'factory-tabs.edit')
-  const canDelete = hasPerm(user?.permissions, 'factory-tabs.delete')
-  const canExport = hasPerm(user?.permissions, 'reports.export') || hasPerm(user?.permissions, 'reports.view') || hasPerm(user?.permissions, 'factory-tabs.view')
-
   const tabs = useMemo(() => (selectedFactory?.report_tabs ?? []).filter((t) => t.is_active), [selectedFactory])
   const selectedTab: FactoryTabBrief | null = useMemo(
     () => tabs.find((t) => String(t.id) === routeTabId) ?? null,
     [tabs, routeTabId],
   )
   const activeTabId = selectedTab ? String(selectedTab.id) : ''
+  const isAdmin = Boolean(user?.is_superuser || user?.role === 'admin')
+  const perms = user?.permissions
+  const canViewTab = Boolean(
+    isAdmin ||
+      !selectedTab ||
+      hasTabPerm(perms, selectedTab.id, 'view') ||
+      hasTabPerm(perms, selectedTab.id, 'manage') ||
+      hasTabPerm(perms, selectedTab.id, 'widgets') ||
+      hasTabPerm(perms, selectedTab.id, 'reports'),
+  )
+  const canViewRecords = Boolean(isAdmin || hasTabPerm(perms, selectedTab?.id, 'view'))
+  const canCreate = Boolean(isAdmin || hasTabPerm(perms, selectedTab?.id, 'create'))
+  const canEdit = Boolean(isAdmin || hasTabPerm(perms, selectedTab?.id, 'edit'))
+  const canDelete = Boolean(isAdmin || hasTabPerm(perms, selectedTab?.id, 'delete'))
+  const canBulk = Boolean(isAdmin || hasTabPerm(perms, selectedTab?.id, 'bulk'))
+  const canExport = Boolean(isAdmin || hasPerm(perms, 'reports.export'))
   const isDaily = selectedTab?.record_type === 'daily'
   const lineMode = selectedTab?.line_mode ?? (selectedTab?.require_line ? 'required' : 'optional')
   const contractorMode = selectedTab?.contractor_mode ?? (selectedTab?.contractor_required ? 'required' : 'optional')
@@ -62,17 +85,20 @@ export default function FactoryTabs() {
 
   const [tab, setTab] = useState<'records' | 'report' | 'widgets' | 'settings'>('records')
   const [items, setItems] = useState<FactoryTabRecord[]>([])
+  const [dailyGroupsRaw, setDailyGroupsRaw] = useState<DailySummaryDay[]>([])
+  const [overallStats, setOverallStats] = useState<DailySummaryResponse['overall'] | null>(null)
+  const [dayChildren, setDayChildren] = useState<Record<string, { items: FactoryTabRecord[]; count: number; page: number; loading: boolean }>>({})
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [filters, setFilters] = useState<FactoryTabRecordFilters>({})
+  const [filters, setFilters] = useState<FactoryTabRecordFilters>(() => currentJalaliMonthRange())
   const [modalOpen, setModalOpen] = useState(false)
   const [editing, setEditing] = useState<FactoryTabRecord | null>(null)
   const [form, setForm] = useState<TabFormState>(emptyForm)
   const [saving, setSaving] = useState(false)
   const [confirmId, setConfirmId] = useState<number | null>(null)
   const [page, setPage] = useState(1)
-  const [pageSize] = useState(30)
   const [totalCount, setTotalCount] = useState(0)
+  const [totalRecordsCount, setTotalRecordsCount] = useState(0)
 
   const [reports, setReports] = useState<FactoryTabReport[]>([])
   const [reportId, setReportId] = useState<string>('')
@@ -83,27 +109,50 @@ export default function FactoryTabs() {
   const [tabSchema, setTabSchema] = useState<FactoryTabSchema | null>(null)
   const [bulkModalOpen, setBulkModalOpen] = useState(false)
   const [customAggModes, setCustomAggModes] = useState<Record<string, AggregationMode>>({})
-  const [aggModalOpen, setAggModalOpen] = useState(false)
-  const isSuperAdmin = Boolean(
-    user?.is_superuser || user?.role === 'admin' || hasPerm(user?.permissions, 'factory-tabs.manage')
+  const [viewSettings, setViewSettings] = useState<TabViewSettings>(DEFAULT_TAB_VIEW_SETTINGS)
+  const [viewSettingsOpen, setViewSettingsOpen] = useState(false)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
+  const [searchField, setSearchField] = useState<string>('all')
+  const [searchHelpOpen, setSearchHelpOpen] = useState(false)
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(false)
+  const loadAbortRef = useRef<AbortController | null>(null)
+  const pageSize = viewSettings.daysPerPage
+  const FLAT_PAGE_SIZE = 50
+  const DAY_CHILD_PAGE_SIZE = 50
+  const canManage = Boolean(isAdmin || hasTabPerm(perms, selectedTab?.id, 'manage'))
+  const canDesignWidgets = Boolean(isAdmin || hasTabPerm(perms, selectedTab?.id, 'widgets') || canManage)
+  const canViewReports = Boolean(
+    isAdmin ||
+      canDesignWidgets ||
+      hasTabPerm(perms, selectedTab?.id, 'reports') ||
+      hasPerm(perms, 'reports.view'),
   )
-  const canManage = isSuperAdmin
+  const canViewSettings = Boolean(isAdmin || hasTabPerm(perms, selectedTab?.id, 'view_settings') || canManage)
 
   useEffect(() => {
     if (!activeTabId) {
       setCustomAggModes({})
+      setViewSettings({ ...DEFAULT_TAB_VIEW_SETTINGS })
       return
     }
     try {
       const raw = localStorage.getItem(`tab_aggregations_${activeTabId}`)
-      if (raw) {
-        setCustomAggModes(JSON.parse(raw))
-      } else {
-        setCustomAggModes({})
-      }
+      setCustomAggModes(raw ? JSON.parse(raw) : {})
     } catch {
       setCustomAggModes({})
     }
+    setViewSettings(loadTabViewSettings(activeTabId))
+  }, [activeTabId])
+
+  const updateViewSettings = useCallback((updater: (prev: TabViewSettings) => TabViewSettings) => {
+    setViewSettings((prev) => {
+      const next = updater(prev)
+      if (activeTabId) saveTabViewSettings(activeTabId, next)
+      if (next.daysPerPage !== prev.daysPerPage || next.viewMode !== prev.viewMode) setPage(1)
+      if (next.defaultExpand !== prev.defaultExpand) setExpandedDates({})
+      return next
+    })
   }, [activeTabId])
 
   const setOutputAggMode = useCallback((outputKey: string, mode: AggregationMode) => {
@@ -120,43 +169,231 @@ export default function FactoryTabs() {
     })
   }, [activeTabId])
 
-  const resetAggModes = useCallback(() => {
+  const resetAllViewSettings = useCallback(() => {
     if (activeTabId) {
       try {
         localStorage.removeItem(`tab_aggregations_${activeTabId}`)
+        localStorage.removeItem(`tab_view_settings_${activeTabId}`)
       } catch {}
     }
     setCustomAggModes({})
-    notify('تنظیمات تجمیع به حالت پیش‌فرض هوشمند بازنشانی شد')
+    setViewSettings({ ...DEFAULT_TAB_VIEW_SETTINGS })
+    setExpandedDates({})
+    setPage(1)
+    notify('تنظیمات نمایش و خلاصه این تب به حالت پیش‌فرض بازنشانی شد')
   }, [activeTabId, notify])
 
-  const cycleAggMode = useCallback((outputKey: string, name: string) => {
+  const cycleAggMode = useCallback((source: 'output' | 'input', fieldKey: string, name: string) => {
     const cycleList: AggregationMode[] = ['sum', 'avg', 'max', 'min', 'last']
-    const current = customAggModes[outputKey] || getDefaultAggMode(outputKey, name)
+    const current =
+      source === 'output'
+        ? customAggModes[fieldKey] || getDefaultAggMode(fieldKey, name)
+        : viewSettings.inputAggModes[fieldKey] || 'sum'
     const idx = cycleList.indexOf(current)
     const next = cycleList[(idx + 1) % cycleList.length]
-    setOutputAggMode(outputKey, next)
+    if (source === 'output') {
+      setOutputAggMode(fieldKey, next)
+    } else {
+      updateViewSettings((prev) => ({
+        ...prev,
+        inputAggModes: { ...prev.inputAggModes, [fieldKey]: next },
+      }))
+    }
     const nextInfo = AGGREGATION_MODES.find((m) => m.key === next)
     notify(`نحوه محاسبه «${name}» به «${nextInfo?.label || next}» تغییر یافت`)
-  }, [customAggModes, setOutputAggMode, notify])
+  }, [customAggModes, viewSettings.inputAggModes, setOutputAggMode, updateViewSettings, notify])
 
   useEffect(() => {
-    if (activeTabId) {
+    if (activeTabId && canViewTab) {
       getFactoryTabSchema(Number(activeTabId)).then(setTabSchema).catch(() => setTabSchema(null))
     } else {
       setTabSchema(null)
     }
-  }, [activeTabId])
+  }, [activeTabId, canViewTab])
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedSearch((prev) => {
+        const next = searchQuery.trim()
+        if (prev !== next) setPage(1)
+        return next
+      })
+    }, 220)
+    return () => clearTimeout(t)
+  }, [searchQuery])
+
+  const loadDayChildren = useCallback((dateStr: string, dayPage = 1) => {
+    if (!activeTabId) return
+    setDayChildren((prev) => ({
+      ...prev,
+      [dateStr]: {
+        items: prev[dateStr]?.items ?? [],
+        count: prev[dateStr]?.count ?? 0,
+        page: dayPage,
+        loading: true,
+      },
+    }))
+    getFactoryTabRecords(
+      {
+        ...filters,
+        tab: Number(activeTabId),
+        date_from: dateStr,
+        date_to: dateStr,
+        compact: 1,
+        ordering: viewSettings.sortOrder,
+        search: debouncedSearch || undefined,
+        search_field: searchField !== 'all' ? searchField : undefined,
+      },
+      dayPage,
+      DAY_CHILD_PAGE_SIZE,
+    )
+      .then((res) => {
+        setDayChildren((prev) => ({
+          ...prev,
+          [dateStr]: {
+            items: res.results,
+            count: res.count,
+            page: dayPage,
+            loading: false,
+          },
+        }))
+      })
+      .catch(() => {
+        setDayChildren((prev) => ({
+          ...prev,
+          [dateStr]: {
+            items: prev[dateStr]?.items ?? [],
+            count: prev[dateStr]?.count ?? 0,
+            page: dayPage,
+            loading: false,
+          },
+        }))
+      })
+  }, [activeTabId, filters, viewSettings.sortOrder, debouncedSearch, searchField])
 
   const load = useCallback(() => {
-    if (!activeTabId) { setItems([]); setTotalCount(0); setLoading(false); return }
+    if (!activeTabId) {
+      setItems([])
+      setDailyGroupsRaw([])
+      setOverallStats(null)
+      setDayChildren({})
+      setTotalCount(0)
+      setTotalRecordsCount(0)
+      setLoading(false)
+      return
+    }
+    loadAbortRef.current?.abort()
+    const ctrl = new AbortController()
+    loadAbortRef.current = ctrl
     setLoading(true)
-    const merged = { ...filters, tab: Number(activeTabId) } as FactoryTabRecordFilters
-    getFactoryTabRecords(merged, page, pageSize)
-      .then((data) => { setItems(data.results); setTotalCount(data.count); setError(null) })
-      .catch((e) => setError(e.message))
-      .finally(() => setLoading(false))
-  }, [filters, page, pageSize, activeTabId])
+
+    const searchParam = debouncedSearch || undefined
+    const searchFieldParam = searchField !== 'all' ? searchField : undefined
+
+    if (viewSettings.viewMode === 'flat') {
+      const recPromise = getFactoryTabRecords(
+        {
+          ...filters,
+          tab: Number(activeTabId),
+          compact: 1,
+          ordering: viewSettings.sortOrder,
+          search: searchParam,
+          search_field: searchFieldParam,
+        },
+        page,
+        FLAT_PAGE_SIZE,
+        ctrl.signal,
+      )
+      const summaryPromise = viewSettings.showTopSummaryBar
+        ? getFactoryTabDailySummary(
+            {
+              ...filters,
+              tab: Number(activeTabId),
+              search: searchParam,
+              search_field: searchFieldParam,
+            },
+            1,
+            1,
+            ctrl.signal,
+          ).catch(() => null)
+        : Promise.resolve(null)
+
+      Promise.all([recPromise, summaryPromise])
+        .then(([recRes, sumRes]) => {
+          if (ctrl.signal.aborted) return
+          setItems(recRes.results)
+          setTotalRecordsCount(recRes.count)
+          if (sumRes) {
+            setTotalCount(sumRes.count)
+            setOverallStats(sumRes.overall)
+          }
+          setHasLoadedOnce(true)
+          setError(null)
+        })
+        .catch((e: { name?: string; code?: string; message?: string }) => {
+          if (e?.name === 'CanceledError' || e?.code === 'ERR_CANCELED') return
+          setError(e?.message || 'خطا در دریافت داده‌ها')
+        })
+        .finally(() => {
+          if (!ctrl.signal.aborted) setLoading(false)
+        })
+      return
+    }
+
+    // حالت روزانه (پیش‌فرض): دریافت خلاصه سریع روزها بدون دانلود هزاران ردیف فرزند
+    setDayChildren({})
+    getFactoryTabDailySummary(
+      {
+        ...filters,
+        tab: Number(activeTabId),
+        ordering: viewSettings.sortOrder,
+        search: searchParam,
+        search_field: searchFieldParam,
+      },
+      page,
+      pageSize,
+      ctrl.signal,
+    )
+      .then((res) => {
+        if (ctrl.signal.aborted) return
+        setDailyGroupsRaw(res.results)
+        setOverallStats(res.overall)
+        setTotalCount(res.count)
+        setTotalRecordsCount(res.total_records)
+        setHasLoadedOnce(true)
+        setError(null)
+
+        // بارگذاری تنبل: اگر جستجو فعال است تا ۵ روز اول خودکار باز و لود می‌شوند
+        if (res.results.length > 0) {
+          if (searchParam) {
+            res.results.slice(0, 5).forEach((d) => loadDayChildren(d.date, 1))
+          } else if (viewSettings.defaultExpand === 'first_open') {
+            loadDayChildren(res.results[0].date, 1)
+          } else if (viewSettings.defaultExpand === 'all_open') {
+            res.results.slice(0, 5).forEach((d) => loadDayChildren(d.date, 1))
+          }
+        }
+      })
+      .catch((e: { name?: string; code?: string; message?: string }) => {
+        if (e?.name === 'CanceledError' || e?.code === 'ERR_CANCELED') return
+        setError(e?.message || 'خطا در دریافت خلاصه روزانه')
+      })
+      .finally(() => {
+        if (!ctrl.signal.aborted) setLoading(false)
+      })
+  }, [
+    filters,
+    page,
+    pageSize,
+    activeTabId,
+    viewSettings.viewMode,
+    viewSettings.sortOrder,
+    viewSettings.showTopSummaryBar,
+    viewSettings.defaultExpand,
+    debouncedSearch,
+    searchField,
+    loadDayChildren,
+  ])
 
   const loadReports = useCallback(() => {
     if (!activeTabId) { setReports([]); setReportId(''); return }
@@ -183,10 +420,20 @@ export default function FactoryTabs() {
       .finally(() => setLoadingReport(false))
   }, [reportId, filters, notify])
 
-  useEffect(() => { if (selectedFactory) load() }, [selectedFactory, load])
-  useEffect(() => { if (selectedFactory) loadReports() }, [selectedFactory, loadReports])
-  useEffect(() => { if (tab === 'report' && reportId) loadReport() }, [tab, reportId, loadReport])
-  useEffect(() => { setTab('records'); setPage(1); setFilters({}); setReportId(''); setRunData(null) }, [routeTabId])
+  useEffect(() => {
+    if (selectedFactory && canViewRecords) load()
+    else setLoading(false)
+  }, [selectedFactory, canViewRecords, load])
+  useEffect(() => {
+    if (selectedFactory && (canViewReports || canDesignWidgets)) loadReports()
+    else setReports([])
+  }, [selectedFactory, canViewReports, canDesignWidgets, loadReports])
+  useEffect(() => { if (tab === 'report' && reportId && canViewReports) loadReport() }, [tab, reportId, canViewReports, loadReport])
+  useEffect(() => {
+    const initialTab = canViewRecords ? 'records' : canViewReports ? 'report' : canDesignWidgets ? 'widgets' : canManage ? 'settings' : 'records'
+    setTab(initialTab)
+    setPage(1); setFilters(currentJalaliMonthRange()); setReportId(''); setRunData(null); setSearchQuery(''); setDebouncedSearch(''); setSearchField('all'); setHasLoadedOnce(false); setExpandedDates({}); setDayChildren({})
+  }, [routeTabId])
 
   const onSaved = () => {
     load()
@@ -293,10 +540,15 @@ export default function FactoryTabs() {
     if (!selectedTab) { notify('تبی انتخاب نشده است', 'error'); return }
     setExporting(fmt); setShowExportMenu(false)
     try {
-      const merged = { ...filters, tab: Number(activeTabId) } as FactoryTabRecordFilters
+      const merged = {
+        ...filters,
+        tab: Number(activeTabId),
+        search: debouncedSearch || undefined,
+        search_field: searchField !== 'all' ? searchField : undefined,
+      }
       let allRecords: FactoryTabRecord[] = items
-      if (totalCount > items.length || tab === 'report') {
-        allRecords = await fetchAllFactoryTabRecords(merged, 500)
+      if (totalRecordsCount > items.length || viewSettings.viewMode === 'grouped' || tab === 'report') {
+        allRecords = await fetchAllFactoryTabRecords({ ...merged, compact: 1 }, 100)
       }
       if (!allRecords.length) { notify('داده‌ای برای خروجی وجود ندارد', 'error'); return }
       const dateFrom = filters.date_from || ''
@@ -362,12 +614,40 @@ export default function FactoryTabs() {
     } finally { setExporting(null) }
   }
 
-  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize))
-  const sorted = [...items].sort((a, b) => (b.date_from + (b.hour || '')).localeCompare(a.date_from + (a.hour || '')))
+  const totalPages = viewSettings.viewMode === 'flat'
+    ? Math.max(1, Math.ceil(totalRecordsCount / FLAT_PAGE_SIZE))
+    : Math.max(1, Math.ceil(totalCount / pageSize))
+
+  const visibleInputDefs = useMemo(() => {
+    const defs = selectedTab?.inputs ?? []
+    if (viewSettings.visibleInputs === null) return defs
+    const allow = new Set(viewSettings.visibleInputs)
+    return defs.filter((d) => allow.has(d.key))
+  }, [selectedTab?.inputs, viewSettings.visibleInputs])
+
+  const allOutputKeys = useMemo(() => {
+    const defKeys = (selectedTab?.outputs ?? []).map((o) => o.key)
+    const overallKeys = overallStats ? Object.keys(overallStats.outputs || {}) : []
+    const itemKeys = items.flatMap((r) => Object.keys(r.outputs || {}))
+    return Array.from(new Set([...defKeys, ...overallKeys, ...itemKeys]))
+  }, [selectedTab?.outputs, overallStats, items])
+
+  const visibleOutputKeys = useMemo(() => {
+    if (viewSettings.visibleOutputs === null) return allOutputKeys
+    const allow = new Set(viewSettings.visibleOutputs)
+    return allOutputKeys.filter((k) => allow.has(k))
+  }, [allOutputKeys, viewSettings.visibleOutputs])
+
+  const showHourCol = hourMode !== 'disabled' && viewSettings.visibleMeta.hour
+  const showLineCol = lineMode !== 'disabled' && viewSettings.visibleMeta.line
+  const showContractorCol = contractorMode !== 'disabled' && viewSettings.visibleMeta.contractor
+
+  const sorted = items
 
   const [expandedDates, setExpandedDates] = useState<Record<string, boolean>>({})
 
   interface DayAggregatedOutput {
+    source: 'output' | 'input'
     key: string
     name: string
     unit: string
@@ -380,111 +660,119 @@ export default function FactoryTabs() {
   interface DayRecordGroup {
     date: string
     dateFormatted: string
-    records: FactoryTabRecord[]
+    recordCount: number
+    singleHour: string
     aggregatedOutputs: DayAggregatedOutput[]
     lineNames: string[]
     contractorNames: string[]
     errorCount: number
   }
 
-  const groupedByDay = useMemo(() => {
-    const groups: DayRecordGroup[] = []
-    const map = new Map<string, DayRecordGroup>()
-
-    for (const rec of sorted) {
-      const d = rec.date_from || 'unknown'
-      let g = map.get(d)
-      if (!g) {
-        g = {
-          date: d,
-          dateFormatted: isDaily ? formatDate(d) : `${formatDate(rec.date_from)} تا ${formatDate(rec.date_to)}`,
-          records: [],
-          aggregatedOutputs: [],
-          lineNames: [],
-          contractorNames: [],
-          errorCount: 0,
-        }
-        map.set(d, g)
-        groups.push(g)
-      }
-      g.records.push(rec)
-      if (Object.values(rec.outputs || {}).some((val) => typeof val === 'string')) {
-        g.errorCount += 1
-      }
-      if (rec.line?.name && !g.lineNames.includes(rec.line.name)) g.lineNames.push(rec.line.name)
-      if (rec.contractor?.name && !g.contractorNames.includes(rec.contractor.name)) g.contractorNames.push(rec.contractor.name)
-    }
-
+  const computeAggListFromBuckets = useCallback((
+    outBuckets: Record<string, AggStatBucket> | undefined,
+    inBuckets: Record<string, AggStatBucket> | undefined,
+  ): DayAggregatedOutput[] => {
     const outputDefs = selectedTab?.outputs ?? []
-    // Collect all output keys present in definitions or records
-    const allKeys = Array.from(new Set([
+    const numericInputDefs = (selectedTab?.inputs ?? []).filter((i) => i.input_type === 'number')
+    const outKeys = Array.from(new Set([
       ...outputDefs.map((o) => o.key),
-      ...sorted.flatMap((r) => Object.keys(r.outputs || {})),
+      ...Object.keys(outBuckets || {}),
     ]))
 
-    for (const g of groups) {
-      const aggList: DayAggregatedOutput[] = []
-      for (const k of allKeys) {
-        const def = outputDefs.find((o) => o.key === k)
-        const name = def?.name || tabOutputLabel(selectedTab, k)
-        const unit = def?.unit || ''
-        const mode = customAggModes[k] || getDefaultAggMode(k, name, unit)
+    const aggList: DayAggregatedOutput[] = []
 
-        if (mode === 'none') continue
+    for (const k of outKeys) {
+      const st = outBuckets?.[k]
+      if (!st || st.count === 0) continue
+      const def = outputDefs.find((o) => o.key === k)
+      const name = def?.name || tabOutputLabel(selectedTab, k)
+      const unit = def?.unit || ''
+      const mode = customAggModes[k] || getDefaultAggMode(k, name, unit)
+      if (mode === 'none') continue
 
-        const nums: number[] = []
-        for (const rec of g.records) {
-          const v = rec.outputs?.[k]
-          if (typeof v === 'number' && !isNaN(v)) {
-            nums.push(v)
-          }
-        }
-
-        if (nums.length === 0) continue
-
-        let val = 0
-        if (mode === 'sum') {
-          val = nums.reduce((acc, c) => acc + c, 0)
-        } else if (mode === 'avg') {
-          val = nums.reduce((acc, c) => acc + c, 0) / nums.length
-        } else if (mode === 'max') {
-          val = Math.max(...nums)
-        } else if (mode === 'min') {
-          val = Math.min(...nums)
-        } else if (mode === 'last') {
-          val = nums[nums.length - 1]
-        }
-
-        aggList.push({
-          key: k,
-          name,
-          unit,
-          mode,
-          modeLabel: AGGREGATION_MODES.find((m) => m.key === mode)?.shortLabel || 'مجموع',
-          value: round2(val),
-          count: nums.length,
-        })
-      }
-      g.aggregatedOutputs = aggList
+      aggList.push({
+        source: 'output',
+        key: k,
+        name,
+        unit,
+        mode,
+        modeLabel: AGGREGATION_MODES.find((m) => m.key === mode)?.shortLabel || 'مجموع',
+        value: round2(st[mode]),
+        count: st.count,
+      })
     }
 
-    return groups
-  }, [sorted, isDaily, selectedTab, customAggModes])
+    for (const inp of numericInputDefs) {
+      const mode = viewSettings.inputAggModes[inp.key] || 'none'
+      if (mode === 'none') continue
+      const st = inBuckets?.[inp.key]
+      if (!st || st.count === 0) continue
 
-  const toggleDate = (d: string) => {
-    setExpandedDates((prev) => ({ ...prev, [d]: prev[d] === false ? true : false }))
+      aggList.push({
+        source: 'input',
+        key: inp.key,
+        name: inp.name,
+        unit: inp.unit || '',
+        mode,
+        modeLabel: AGGREGATION_MODES.find((m) => m.key === mode)?.shortLabel || 'مجموع',
+        value: round2(st[mode]),
+        count: st.count,
+      })
+    }
+
+    return aggList
+  }, [selectedTab, customAggModes, viewSettings.inputAggModes])
+
+  const pageSummaryStats = useMemo(
+    () => (overallStats ? computeAggListFromBuckets(overallStats.outputs, overallStats.inputs) : []),
+    [computeAggListFromBuckets, overallStats],
+  )
+
+  const groupedByDay = useMemo<DayRecordGroup[]>(() => {
+    return dailyGroupsRaw.map((d) => ({
+      date: d.date,
+      dateFormatted: formatDate(d.date),
+      recordCount: d.record_count,
+      singleHour: d.single_hour || '',
+      aggregatedOutputs: computeAggListFromBuckets(d.outputs, d.inputs),
+      lineNames: d.line_names || [],
+      contractorNames: d.contractor_names || [],
+      errorCount: d.error_count || 0,
+    }))
+  }, [dailyGroupsRaw, computeAggListFromBuckets])
+
+  const isDateExpanded = useCallback((d: string, index: number) => {
+    if (expandedDates[d] !== undefined) return expandedDates[d]
+    if (debouncedSearch) return index < 5
+    if (viewSettings.defaultExpand === 'all_closed') return false
+    if (viewSettings.defaultExpand === 'first_open') return index === 0
+    return true
+  }, [expandedDates, viewSettings.defaultExpand, debouncedSearch])
+
+  const toggleDate = (d: string, index: number) => {
+    const currentlyOpen = isDateExpanded(d, index)
+    const nextOpen = !currentlyOpen
+    setExpandedDates((prev) => ({ ...prev, [d]: nextOpen }))
+    if (nextOpen && !dayChildren[d]) {
+      loadDayChildren(d, 1)
+    }
   }
 
   const allExpanded = useMemo(() => {
     if (groupedByDay.length === 0) return false
-    return groupedByDay.every((g) => expandedDates[g.date] !== false)
-  }, [groupedByDay, expandedDates])
+    return groupedByDay.every((g, idx) => isDateExpanded(g.date, idx))
+  }, [groupedByDay, isDateExpanded])
 
   const toggleAllDates = () => {
     const nextVal = !allExpanded
     const next: Record<string, boolean> = {}
     groupedByDay.forEach((g) => { next[g.date] = nextVal })
     setExpandedDates(next)
+    if (nextVal) {
+      groupedByDay.slice(0, 8).forEach((g) => {
+        if (!dayChildren[g.date]) loadDayChildren(g.date, 1)
+      })
+    }
   }
 
   return (
@@ -517,7 +805,7 @@ export default function FactoryTabs() {
               <div className="mt-2.5 flex flex-wrap items-center gap-2">
                 <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-0.5 text-xs font-bold text-white ring-1 ring-white/15">
                   <Activity className="h-3 w-3 text-[#efa73f]" />
-                  {formatNumber(totalCount)} رکورد
+                  {formatNumber(totalRecordsCount)} رکورد ({formatNumber(totalCount)} روز)
                 </span>
                 {selectedTab && (
                   <span className="rounded-full bg-white/10 border border-white/10 px-2.5 py-0.5 font-mono text-[11px] text-slate-300">
@@ -537,7 +825,7 @@ export default function FactoryTabs() {
                 onClick={() => setShowExportMenu(v => !v)}
                 disabled={!canExport || exporting !== null || loading}
               >
-                {exporting ? <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" /> : <Download className="h-4 w-4" />} خروجی <span className="hidden opacity-75 sm:inline">({totalCount})</span> <ChevronDown className={`h-3.5 w-3.5 opacity-70 transition ${showExportMenu ? 'rotate-180' : ''}`} />
+                {exporting ? <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" /> : <Download className="h-4 w-4" />} خروجی <span className="hidden opacity-75 sm:inline">({totalRecordsCount})</span> <ChevronDown className={`h-3.5 w-3.5 opacity-70 transition ${showExportMenu ? 'rotate-180' : ''}`} />
               </button>
               {showExportMenu && (
                 <div className="absolute left-0 z-20 mt-2 w-60 overflow-hidden rounded-2xl border border-[#e4ddd2] bg-white p-1.5 shadow-modal text-[#0f1821] dark:border-slate-700 dark:bg-slate-900 dark:text-white">
@@ -565,7 +853,7 @@ export default function FactoryTabs() {
               )}
               {showExportMenu && <button className="fixed inset-0 z-10" aria-hidden onClick={() => setShowExportMenu(false)} tabIndex={-1} />}
             </div>
-            {tab === 'records' && isSuperAdmin && selectedTab && (
+            {tab === 'records' && (canBulk || canManage) && selectedTab && (
               <button
                 className="btn-secondary !h-9 !px-3.5 !text-xs font-bold shadow-sm"
                 onClick={() => setBulkModalOpen(true)}
@@ -584,27 +872,31 @@ export default function FactoryTabs() {
       </div>
 
       <div className="flex gap-1.5 rounded-2xl bg-[#ede7de]/70 p-1.5 dark:bg-slate-800">
-        <button
-          onClick={() => setTab('records')}
-          className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-bold transition-all ${
-            tab === 'records'
-              ? 'bg-white text-[#0f1821] shadow-sm dark:bg-slate-700 dark:text-white'
-              : 'text-slate-600 hover:text-[#0f1821] dark:text-slate-400'
-          }`}
-        >
-          <ListChecks className="h-4 w-4 text-[#efa73f]" /> ثبت و مدیریت رکوردها
-        </button>
-        <button
-          onClick={() => setTab('report')}
-          className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-bold transition-all ${
-            tab === 'report'
-              ? 'bg-white text-[#0f1821] shadow-sm dark:bg-slate-700 dark:text-white'
-              : 'text-slate-600 hover:text-[#0f1821] dark:text-slate-400'
-          }`}
-        >
-          <BarChart3 className="h-4 w-4 text-[#efa73f]" /> گزارش و نمودار تحلیلی
-        </button>
-        {canManage && (
+        {canViewRecords && (
+          <button
+            onClick={() => setTab('records')}
+            className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-bold transition-all ${
+              tab === 'records'
+                ? 'bg-white text-[#0f1821] shadow-sm dark:bg-slate-700 dark:text-white'
+                : 'text-slate-600 hover:text-[#0f1821] dark:text-slate-400'
+            }`}
+          >
+            <ListChecks className="h-4 w-4 text-[#efa73f]" /> ثبت و مدیریت رکوردها
+          </button>
+        )}
+        {canViewReports && (
+          <button
+            onClick={() => setTab('report')}
+            className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-bold transition-all ${
+              tab === 'report'
+                ? 'bg-white text-[#0f1821] shadow-sm dark:bg-slate-700 dark:text-white'
+                : 'text-slate-600 hover:text-[#0f1821] dark:text-slate-400'
+            }`}
+          >
+            <BarChart3 className="h-4 w-4 text-[#efa73f]" /> گزارش و نمودار تحلیلی
+          </button>
+        )}
+        {canDesignWidgets && (
           <button
             onClick={() => setTab('widgets')}
             className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-bold transition-all ${
@@ -630,24 +922,26 @@ export default function FactoryTabs() {
         )}
       </div>
 
-      {tab === 'widgets' && selectedTab ? (
+      {tab === 'widgets' && selectedTab && canDesignWidgets ? (
         <ReportBuilderPanel tab={selectedTab} />
-      ) : tab === 'settings' && selectedTab ? (
+      ) : tab === 'settings' && selectedTab && canManage ? (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-brand-200 bg-brand-50/60 p-3 text-xs text-brand-900 dark:border-brand-900/50 dark:bg-brand-950/20 dark:text-brand-200">
-            <div className="flex items-center gap-2">
-              <LayoutDashboard className="h-4 w-4 text-brand-600 dark:text-brand-400" />
-              <span>قصد ایجاد یا ویرایش ویجت‌های تحلیلی، KPIها و نمودارهای این تب را دارید؟</span>
+          {canDesignWidgets && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-brand-200 bg-brand-50/60 p-3 text-xs text-brand-900 dark:border-brand-900/50 dark:bg-brand-950/20 dark:text-brand-200">
+              <div className="flex items-center gap-2">
+                <LayoutDashboard className="h-4 w-4 text-brand-600 dark:text-brand-400" />
+                <span>قصد ایجاد یا ویرایش ویجت‌های تحلیلی، KPIها و نمودارهای این تب را دارید؟</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTab('widgets')}
+                className="btn-primary !h-7 !px-3 text-xs font-bold flex items-center gap-1"
+              >
+                <span>رفتن به طراحی گزارش و ویجت‌ها</span>
+                <ChevronDown className="h-3.5 w-3.5 -rotate-90" />
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => setTab('widgets')}
-              className="btn-primary !h-7 !px-3 text-xs font-bold flex items-center gap-1"
-            >
-              <span>رفتن به طراحی گزارش و ویجت‌ها</span>
-              <ChevronDown className="h-3.5 w-3.5 -rotate-90" />
-            </button>
-          </div>
+          )}
           <TabSettingsPanel tabId={selectedTab.id} onChanged={reload} />
         </div>
       ) : !selectedTab ? (
@@ -655,6 +949,12 @@ export default function FactoryTabs() {
           icon={<Layers className="h-10 w-10" />}
           title="این تب یافت نشد"
           description="این تب برای کارخانه فعلی تعریف نشده یا غیرفعال است."
+        />
+      ) : !canViewTab ? (
+        <EmptyState
+          icon={<Lock className="h-10 w-10 text-rose-500" />}
+          title="عدم دسترسی به این تب"
+          description="شما مجوز مشاهده یا مدیریت این تب کارخانه را ندارید. از مدیر سیستم بخواهید دسترسی این تب را برای نقش یا حساب شما فعال کند."
         />
       ) : (
         <>
@@ -680,7 +980,24 @@ export default function FactoryTabs() {
             )}
             <div className="min-w-[130px]"><label className="label">از تاریخ</label><JalaliDateInput value={filters.date_from ?? ''} onChange={(iso) => setFilter('date_from', iso)} /></div>
             <div className="min-w-[130px]"><label className="label">تا تاریخ</label><JalaliDateInput value={filters.date_to ?? ''} onChange={(iso) => setFilter('date_to', iso)} /></div>
-            <button className="btn-ghost" onClick={() => { setFilters({}); setPage(1) }}><X className="h-4 w-4" /> پاک کردن</button>
+            <button className="btn-ghost" onClick={() => { setFilters({}); setPage(1) }}><X className="h-4 w-4" /> نمایش همه</button>
+            <JalaliQuickRangeBar
+              dateFrom={filters.date_from}
+              dateTo={filters.date_to}
+              onChangeRange={(df, dt) => {
+                setFilters((prev) => ({ ...prev, date_from: df, date_to: dt }))
+                setPage(1)
+              }}
+              onResetAll={() => {
+                setFilters((prev) => {
+                  const next = { ...prev }
+                  delete next.date_from
+                  delete next.date_to
+                  return next
+                })
+                setPage(1)
+              }}
+            />
           </div>
 
           {tab === 'report' ? (
@@ -706,7 +1023,7 @@ export default function FactoryTabs() {
                     ))
                   )}
                 </div>
-                {canManage && (
+                {canDesignWidgets && (
                   <button
                     type="button"
                     onClick={() => setTab('widgets')}
@@ -726,7 +1043,7 @@ export default function FactoryTabs() {
                   title="گزارشی برای این تب تعریف نشده است"
                   description="برای این تب هنوز گزارشی با ویجت تعریف نشده است. از بخش «طراحی گزارش و ویجت‌ها» می‌توانید ویجت‌های تحلیلی را اضافه کنید."
                   action={
-                    canManage ? (
+                    canDesignWidgets ? (
                       <button
                         className="btn-primary mt-3 !h-9 !px-4 text-xs font-bold flex items-center gap-1.5 shadow-brand-glow"
                         onClick={() => setTab('widgets')}
@@ -738,15 +1055,19 @@ export default function FactoryTabs() {
                   }
                 />
               ) : runData ? (
-                <TabReportPanel run={runData} tab={selectedTab} onManageWidgets={() => setTab('widgets')} />
+                <TabReportPanel
+                  run={runData}
+                  tab={selectedTab}
+                  onManageWidgets={canDesignWidgets ? () => setTab('widgets') : undefined}
+                />
               ) : null}
             </div>
           ) : (
             <>
               {error && <ErrorBanner message={error} onRetry={load} />}
-              {loading ? (
+              {loading && !hasLoadedOnce && !debouncedSearch && !searchQuery ? (
                 <TableSkeleton columns={6} />
-              ) : sorted.length === 0 ? (
+              ) : (viewSettings.viewMode === 'flat' ? sorted.length === 0 : groupedByDay.length === 0) && !debouncedSearch && !searchQuery && !loading ? (
                 <EmptyState
                   icon={<Layers className="h-10 w-10" />}
                   title="رکوردی یافت نشد"
@@ -754,239 +1075,683 @@ export default function FactoryTabs() {
                   action={canCreate ? <button className="btn-primary mt-2" onClick={openCreate}><Plus className="h-4 w-4" /> ثبت اولین رکورد</button> : undefined}
                 />
               ) : (
-                <div className="card overflow-hidden">
-                  <div className="flex flex-wrap items-center justify-between border-b border-ink-100 bg-ink-50/50 px-4 py-2.5 text-xs dark:border-slate-700 dark:bg-slate-800/40 gap-2">
-                    <div className="flex items-center gap-2">
-                      <Calendar className="h-4 w-4 text-brand-600 dark:text-brand-400" />
-                      <span className="font-bold text-ink-700 dark:text-slate-200">
-                        نمایش دسته‌بندی‌شده بر اساس روز
-                      </span>
-                      <span className="badge bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                        {formatNumber(groupedByDay.length)} روز ثبت‌شده
-                      </span>
+                <div className="space-y-3">
+                  {/* نوار خلاصه آماری بالای جدول */}
+                  {viewSettings.showTopSummaryBar && pageSummaryStats.length > 0 && totalRecordsCount > 0 && (
+                    <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
+                      {pageSummaryStats.map((stat) => (
+                        <button
+                          key={`${stat.source}:${stat.key}`}
+                          type="button"
+                          onClick={() => cycleAggMode(stat.source, stat.key, stat.name)}
+                          title={`حالت محاسبه: ${stat.modeLabel} (${stat.name}) — برای تغییر حالت کلیک کنید`}
+                          className={`group flex flex-col justify-between rounded-2xl border px-3.5 py-2.5 text-right transition hover:shadow-xs cursor-pointer ${
+                            stat.source === 'input'
+                              ? 'border-sky-200 bg-sky-50/60 hover:border-sky-400 dark:border-sky-900/50 dark:bg-sky-950/20'
+                              : 'border-brand-200 bg-white hover:border-brand-400 dark:border-slate-700 dark:bg-slate-900'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1 text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                            <span className="truncate">{stat.name}</span>
+                            <span className={`shrink-0 rounded-md px-1.5 py-0.5 text-[10px] ${
+                              stat.source === 'input'
+                                ? 'bg-sky-100 text-sky-700 dark:bg-sky-900/60 dark:text-sky-300'
+                                : 'bg-brand-100 text-brand-700 dark:bg-brand-950/60 dark:text-brand-300'
+                            }`}>
+                              {stat.modeLabel}
+                            </span>
+                          </div>
+                          <div className="mt-1.5 flex items-baseline gap-1">
+                            <span className="text-sm font-black text-ink-900 dark:text-white">
+                              {formatNumber(stat.value, 2)}
+                            </span>
+                            {stat.unit && (
+                              <span className="text-[10px] font-semibold text-slate-400">{stat.unit}</span>
+                            )}
+                          </div>
+                        </button>
+                      ))}
                     </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        className="btn-secondary !h-7 !px-2.5 text-xs font-semibold flex items-center gap-1.5"
-                        onClick={() => setAggModalOpen(true)}
-                        title="تنظیم نحوه محاسبه مجموع، میانگین، بیشینه و کمینه خروجی‌ها در خلاصه روز"
-                      >
-                        <SlidersHorizontal className="h-3.5 w-3.5 text-brand-600 dark:text-brand-400" />
-                        <span>تنظیم تجمیع روزانه</span>
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-ghost !h-7 !px-2.5 text-xs font-semibold text-brand-600 hover:bg-brand-50 dark:text-brand-400 dark:hover:bg-slate-800"
-                        onClick={toggleAllDates}
-                      >
-                        {allExpanded ? 'بستن همه روزها' : 'باز کردن همه روزها'}
-                      </button>
-                    </div>
-                  </div>
+                  )}
 
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-sm">
-                      <thead>
-                        <tr className="border-b border-ink-100 bg-ink-50/60 text-right text-xs text-ink-500 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-400">
-                          <th className="px-4 py-3 font-semibold">{isDaily ? 'تاریخ (روز)' : 'بازه تاریخ'}</th>
-                          {hourMode !== 'disabled' && <th className="px-4 py-3 font-semibold">ساعت</th>}
-                          {lineMode !== 'disabled' && <th className="px-4 py-3 font-semibold">خط تولید</th>}
-                          {contractorMode !== 'disabled' && <th className="px-4 py-3 font-semibold">پیمانکار</th>}
-                          <th className="px-4 py-3 font-semibold">خروجی‌ها (خلاصه روز / رکورد)</th>
-                          <th className="px-4 py-3 font-semibold text-center">عملیات</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-ink-100 dark:divide-slate-700">
-                        {groupedByDay.map((g) => {
-                          const isExpanded = expandedDates[g.date] !== false
-                          const hasMultiple = g.records.length > 1
-                          return (
-                            <Fragment key={g.date}>
-                              {/* ردیف خلاصه روز */}
+                  <div className="card overflow-hidden">
+                    <div className="flex flex-wrap items-center justify-between border-b border-ink-100 bg-ink-50/50 px-4 py-2.5 text-xs dark:border-slate-700 dark:bg-slate-800/40 gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {/* سوییچر سریع حالت نمایش */}
+                        <div className="inline-flex rounded-xl bg-slate-200/70 p-0.5 dark:bg-slate-800">
+                          <button
+                            type="button"
+                            onClick={() => updateViewSettings((p) => ({ ...p, viewMode: 'grouped' }))}
+                            className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                              viewSettings.viewMode === 'grouped'
+                                ? 'bg-white text-brand-700 shadow-2xs dark:bg-slate-700 dark:text-brand-300'
+                                : 'text-slate-600 hover:text-slate-900 dark:text-slate-400'
+                            }`}
+                          >
+                            <LayoutList className="h-3.5 w-3.5" />
+                            <span>روزانه</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => updateViewSettings((p) => ({ ...p, viewMode: 'flat' }))}
+                            className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                              viewSettings.viewMode === 'flat'
+                                ? 'bg-white text-brand-700 shadow-2xs dark:bg-slate-700 dark:text-brand-300'
+                                : 'text-slate-600 hover:text-slate-900 dark:text-slate-400'
+                            }`}
+                          >
+                            <Table2 className="h-3.5 w-3.5" />
+                            <span>جدول کامل</span>
+                          </button>
+                        </div>
+
+                        <span className="badge bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                          {viewSettings.viewMode === 'grouped'
+                            ? `${formatNumber(groupedByDay.length)} روز • ${formatNumber(totalRecordsCount)} رکورد`
+                            : `${formatNumber(sorted.length)} از ${formatNumber(totalRecordsCount)} رکورد`}
+                        </span>
+
+                        {viewSettings.showSearchBox && (
+                          <div className="relative flex flex-wrap items-center gap-1.5">
+                            <select
+                              value={searchField}
+                              onChange={(e) => {
+                                setSearchField(e.target.value)
+                                setPage(1)
+                              }}
+                              title="محدوده ستون جستجو"
+                              className="h-8 rounded-lg border border-ink-200 bg-white px-2 text-[11px] font-semibold text-ink-700 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                            >
+                              <option value="all">همه ستون‌ها</option>
+                              <option value="meta.date">تاریخ (شمسی/میلادی)</option>
+                              {lineMode !== 'disabled' && <option value="meta.line">خط تولید</option>}
+                              {contractorMode !== 'disabled' && <option value="meta.contractor">پیمانکار</option>}
+                              {hourMode !== 'disabled' && <option value="meta.hour">ساعت</option>}
+                              <option value="meta.note">توضیحات</option>
+                              {(selectedTab?.inputs ?? []).map((inp) => (
+                                <option key={`in.${inp.key}`} value={`in.${inp.key}`}>
+                                  ورودی: {inp.name}
+                                </option>
+                              ))}
+                              {(selectedTab?.outputs ?? []).map((out) => (
+                                <option key={`out.${out.key}`} value={`out.${out.key}`}>
+                                  خروجی: {out.name}
+                                </option>
+                              ))}
+                            </select>
+
+                            <div className="relative">
+                              <Search className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                              <input
+                                type="text"
+                                value={searchQuery}
+                                onChange={(e) => setSearchQuery(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault()
+                                    setPage(1)
+                                    setDebouncedSearch(searchQuery.trim())
+                                  } else if (e.key === 'Escape') {
+                                    setSearchQuery('')
+                                    setDebouncedSearch('')
+                                    setPage(1)
+                                  }
+                                }}
+                                placeholder="جستجو در ردیف‌ها (متن، تاریخ، >عدد، چند کلمه)..."
+                                className="h-8 w-56 rounded-lg border border-ink-200 bg-white pr-8 pl-12 text-xs outline-none transition focus:w-72 focus:border-brand-500 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                              />
+                              <div className="absolute left-1.5 top-1/2 flex -translate-y-1/2 items-center gap-1">
+                                {loading && <Loader2 className="h-3.5 w-3.5 animate-spin text-brand-500" />}
+                                {searchQuery && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setSearchQuery('')
+                                      setDebouncedSearch('')
+                                      setPage(1)
+                                    }}
+                                    className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
+                                    title="پاک کردن جستجو (Esc)"
+                                  >
+                                    <X className="h-3.5 w-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => setSearchHelpOpen((v) => !v)}
+                              className={`rounded-lg p-1.5 transition ${
+                                searchHelpOpen
+                                  ? 'bg-brand-100 text-brand-700 dark:bg-brand-950/60 dark:text-brand-300'
+                                  : 'text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 dark:hover:bg-slate-800'
+                              }`}
+                              title="راهنمای جستجوی پیشرفته"
+                            >
+                              <HelpCircle className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        {canViewSettings && (
+                          <button
+                            type="button"
+                            className="btn-secondary !h-7 !px-2.5 text-xs font-semibold flex items-center gap-1.5"
+                            onClick={() => setViewSettingsOpen(true)}
+                            title="تنظیم ستون‌های قابل نمایش، فیلدهای خلاصه، تعداد رکورد در صفحه و نحوه نمایش"
+                          >
+                            <SlidersHorizontal className="h-3.5 w-3.5 text-brand-600 dark:text-brand-400" />
+                            <span>تنظیمات نمایش و خلاصه</span>
+                          </button>
+                        )}
+                        {viewSettings.viewMode === 'grouped' && (
+                          <button
+                            type="button"
+                            className="btn-ghost !h-7 !px-2.5 text-xs font-semibold text-brand-600 hover:bg-brand-50 dark:text-brand-400 dark:hover:bg-slate-800"
+                            onClick={toggleAllDates}
+                          >
+                            {allExpanded ? 'بستن همه روزها' : 'باز کردن همه روزها'}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {searchHelpOpen && (
+                      <div className="border-b border-brand-200 bg-brand-50/60 px-4 py-2.5 text-[11px] text-ink-700 dark:border-brand-900/50 dark:bg-brand-950/20 dark:text-slate-300">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                            <span><b>چند کلمه هم‌زمان:</b> <code className="rounded bg-white/80 px-1 dark:bg-slate-800">فکی خط ۱</code></span>
+                            <span><b>تاریخ شمسی/ماه/روز:</b> <code className="rounded bg-white/80 px-1 dark:bg-slate-800">1405/09</code> یا <code className="rounded bg-white/80 px-1 dark:bg-slate-800">آذر</code></span>
+                            <span><b>مقایسه عددی:</b> <code className="rounded bg-white/80 px-1 dark:bg-slate-800">&gt;100</code> یا <code className="rounded bg-white/80 px-1 dark:bg-slate-800">10..50</code></span>
+                            <span><b>فیلدمحور:</b> <code className="rounded bg-white/80 px-1 dark:bg-slate-800">خط:۱</code> یا <code className="rounded bg-white/80 px-1 dark:bg-slate-800">توقف&gt;2</code></span>
+                            <span><b>عبارت دقیق:</b> <code className="rounded bg-white/80 px-1 dark:bg-slate-800">"خرابی خود دستگاه"</code></span>
+                          </div>
+                          <button type="button" onClick={() => setSearchHelpOpen(false)} className="text-slate-400 hover:text-slate-700">
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {debouncedSearch && (filters.date_from || filters.date_to || filters.line || filters.contractor) && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-amber-50/70 px-4 py-2 text-[11px] text-amber-900 dark:border-amber-900/40 dark:bg-amber-950/25 dark:text-amber-200">
+                        <span>
+                          نتایج جستجو برای «<b>{debouncedSearch}</b>» فقط در محدوده فیلتر فعلی (تاریخ/خط/پیمانکار) نمایش داده می‌شوند ({formatNumber(totalRecordsCount)} رکورد).
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFilters({})
+                            setPage(1)
+                          }}
+                          className="rounded-lg bg-amber-600 px-2.5 py-1 text-[11px] font-bold text-white transition hover:bg-amber-700"
+                        >
+                          جستجو در کل تاریخ‌ها و خطوط
+                        </button>
+                      </div>
+                    )}
+
+                    {loading && (viewSettings.viewMode === 'flat' ? sorted.length === 0 : groupedByDay.length === 0) ? (
+                      <div className="p-8 text-center text-xs text-slate-500 dark:text-slate-400">
+                        <Loader2 className="mx-auto mb-2 h-5 w-5 animate-spin text-brand-600" />
+                        در حال جستجو و دریافت اطلاعات...
+                      </div>
+                    ) : (viewSettings.viewMode === 'flat' ? sorted.length === 0 : groupedByDay.length === 0) ? (
+                      <div className="p-8 text-center text-xs text-slate-500 dark:text-slate-400">
+                        هیچ رکوردی با عبارت «{debouncedSearch || searchQuery}» مطابقت ندارد.
+                      </div>
+                    ) : viewSettings.viewMode === 'flat' ? (
+                      /* حالت جدول کامل ستونی (مشابه اکسل) */
+                      <div className={`overflow-x-auto transition-opacity ${loading ? 'opacity-60' : ''}`}>
+                        <table className="w-full text-sm">
+                          <thead>
+                            <tr className="border-b border-ink-100 bg-ink-50/60 text-right text-xs text-ink-500 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-400">
+                              <th className="px-3 py-3 font-semibold whitespace-nowrap">#</th>
+                              <th className="px-3 py-3 font-semibold whitespace-nowrap">{isDaily ? 'تاریخ' : 'بازه تاریخ'}</th>
+                              {showHourCol && <th className="px-3 py-3 font-semibold whitespace-nowrap">ساعت</th>}
+                              {showLineCol && <th className="px-3 py-3 font-semibold whitespace-nowrap">خط تولید</th>}
+                              {showContractorCol && <th className="px-3 py-3 font-semibold whitespace-nowrap">پیمانکار</th>}
+                              {visibleInputDefs.map((inp) => (
+                                <th key={inp.key} className="px-3 py-3 font-semibold whitespace-nowrap">
+                                  {inp.name}
+                                  {inp.unit ? <span className="mr-1 text-[10px] text-slate-400">({inp.unit})</span> : null}
+                                </th>
+                              ))}
+                              {visibleOutputKeys.map((k) => (
+                                <th key={k} className="px-3 py-3 font-semibold whitespace-nowrap text-brand-700 dark:text-brand-300">
+                                  {tabOutputLabel(selectedTab, k)}
+                                </th>
+                              ))}
+                              {viewSettings.showNoteInRow && (
+                                <th className="px-3 py-3 font-semibold whitespace-nowrap">توضیحات</th>
+                              )}
+                              <th className="px-3 py-3 font-semibold text-center whitespace-nowrap">عملیات</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-ink-100 dark:divide-slate-700">
+                            {sorted.map((p, idx) => (
                               <tr
-                                className="group cursor-pointer bg-slate-50/90 font-medium transition hover:bg-brand-50/40 dark:bg-slate-800/80 dark:hover:bg-slate-800"
-                                onClick={() => toggleDate(g.date)}
+                                key={p.id}
+                                className="bg-white/80 transition hover:bg-brand-50/30 dark:bg-slate-900/60 dark:hover:bg-slate-800/50"
                               >
-                                <td className="px-4 py-3 text-ink-800 dark:text-slate-100">
-                                  <div className="flex items-center gap-2">
-                                    <span className="flex h-6 w-6 items-center justify-center rounded-md bg-white text-ink-600 shadow-xs transition group-hover:bg-brand-100 group-hover:text-brand-700 dark:bg-slate-700 dark:text-slate-200">
-                                      {isExpanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
-                                    </span>
-                                    <div>
-                                      <span className="font-bold">{formatDateWithWeekday(g.date)}</span>
-                                      <span className={`mr-2 inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-bold ${
-                                        hasMultiple
-                                          ? 'bg-brand-100 text-brand-800 dark:bg-brand-950/60 dark:text-brand-300'
-                                          : 'bg-slate-200/70 text-slate-700 dark:bg-slate-700 dark:text-slate-300'
-                                      }`}>
-                                        {formatNumber(g.records.length)} رکورد
-                                      </span>
-                                    </div>
-                                  </div>
+                                <td className="px-3 py-2.5 text-[11px] font-bold text-slate-400 whitespace-nowrap">
+                                  {(page - 1) * FLAT_PAGE_SIZE + idx + 1}
                                 </td>
-                                {hourMode !== 'disabled' && (
-                                  <td className="px-4 py-3 text-xs text-ink-500 dark:text-slate-400">
-                                    {hasMultiple
-                                      ? `${g.records.length} نوبت ثبت`
-                                      : (g.records[0]?.hour || '').slice(0, 5) || '—'}
+                                <td className="px-3 py-2.5 font-mono text-xs font-bold text-slate-800 dark:text-slate-200 whitespace-nowrap" dir="ltr">
+                                  {isDaily ? formatDate(p.date_from) : `${formatDate(p.date_from)} تا ${formatDate(p.date_to)}`}
+                                </td>
+                                {showHourCol && (
+                                  <td className="px-3 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-300 whitespace-nowrap" dir="ltr">
+                                    {(p.hour || '').slice(0, 5) || '—'}
                                   </td>
                                 )}
-                                {lineMode !== 'disabled' && (
-                                  <td className="px-4 py-3 text-xs text-ink-600 dark:text-slate-300">
-                                    {g.lineNames.length ? g.lineNames.join('، ') : '—'}
+                                {showLineCol && (
+                                  <td className="px-3 py-2.5 text-xs text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                                    <HighlightText text={p.line?.name ?? '—'} query={debouncedSearch} />
                                   </td>
                                 )}
-                                {contractorMode !== 'disabled' && (
-                                  <td className="px-4 py-3 text-xs text-ink-500 dark:text-slate-400">
-                                    {g.contractorNames.length ? g.contractorNames.join('، ') : '—'}
+                                {showContractorCol && (
+                                  <td className="px-3 py-2.5 text-xs text-slate-600 dark:text-slate-400 whitespace-nowrap">
+                                    <HighlightText text={p.contractor?.name ?? '—'} query={debouncedSearch} />
                                   </td>
                                 )}
-                                <td className="px-4 py-3">
-                                  <div className="flex max-w-[460px] flex-wrap gap-1.5">
-                                    {g.aggregatedOutputs.length === 0 && g.errorCount === 0 ? (
-                                      <span className="text-xs text-slate-400">—</span>
-                                    ) : (
-                                      <>
-                                        {g.aggregatedOutputs.map((item) => (
-                                          <button
-                                            key={item.key}
-                                            type="button"
-                                            onClick={(e) => {
-                                              e.stopPropagation()
-                                              cycleAggMode(item.key, item.name)
-                                            }}
-                                            className="group/chip inline-flex items-center gap-1 rounded-xl border border-brand-200 bg-white px-2 py-1 text-xs font-medium text-brand-900 shadow-2xs transition hover:border-brand-500 hover:bg-brand-50/70 hover:shadow-xs dark:border-brand-800 dark:bg-slate-900 dark:text-brand-300 dark:hover:border-brand-600 dark:hover:bg-slate-800 cursor-pointer"
-                                            title={`حالت محاسبه: ${item.modeLabel} (${item.name}) — برای تغییر سریع حالت کلیک کنید`}
-                                          >
-                                            <span className="text-ink-500 dark:text-slate-400">
-                                              {hasMultiple && (
-                                                <span className="font-bold text-brand-700 dark:text-brand-300">
-                                                  {item.modeLabel}{' '}
-                                                </span>
-                                              )}
-                                              {item.name}:
-                                            </span>
-                                            <span className="font-bold text-brand-600 dark:text-brand-400">
-                                              {formatNumber(item.value, 2)}
-                                            </span>
-                                            {item.unit && (
-                                              <span className="text-[10px] text-slate-400 dark:text-slate-500">
-                                                {item.unit}
-                                              </span>
-                                            )}
-                                          </button>
-                                        ))}
-                                        {g.errorCount > 0 && (
-                                          <span className="inline-flex items-center rounded-xl border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] font-bold text-rose-700 dark:border-rose-900/50 dark:bg-rose-950/40 dark:text-rose-300">
-                                            {formatNumber(g.errorCount)} رکورد با خطا
-                                          </span>
-                                        )}
-                                      </>
+                                {visibleInputDefs.map((inp) => {
+                                  const raw = p.inputs?.[inp.key]
+                                  const hasVal = raw !== undefined && raw !== null && raw !== ''
+                                  return (
+                                    <td key={inp.key} className="px-3 py-2.5 text-xs text-ink-700 dark:text-slate-200 whitespace-nowrap">
+                                      {!hasVal ? (
+                                        <span className="text-slate-300 dark:text-slate-600">—</span>
+                                      ) : inp.input_type === 'number' && !isNaN(Number(raw)) ? (
+                                        <span className="font-semibold"><HighlightText text={formatNumber(Number(raw), 2)} query={debouncedSearch} /></span>
+                                      ) : (
+                                        <span><HighlightText text={String(raw)} query={debouncedSearch} /></span>
+                                      )}
+                                    </td>
+                                  )
+                                })}
+                                {visibleOutputKeys.map((k) => {
+                                  const v = p.outputs?.[k]
+                                  const outDef = selectedTab?.outputs?.find((o) => o.key === k)
+                                  const isErrStr =
+                                    typeof v === 'string' &&
+                                    (outDef?.conditions?.on_error === 'store_error' || v.startsWith('خطا'))
+                                  return (
+                                    <td key={k} className="px-3 py-2.5 text-xs whitespace-nowrap">
+                                      {v === undefined || v === null || v === '' ? (
+                                        <span className="text-slate-300 dark:text-slate-600">—</span>
+                                      ) : typeof v === 'string' ? (
+                                        <span
+                                          className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                                            isErrStr
+                                              ? 'bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300'
+                                              : 'bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300'
+                                          }`}
+                                          title={v}
+                                        >
+                                          {v}
+                                        </span>
+                                      ) : (
+                                        <span className="font-bold text-brand-700 dark:text-brand-300">
+                                          {formatNumber(v, 2)}
+                                        </span>
+                                      )}
+                                    </td>
+                                  )
+                                })}
+                                {viewSettings.showNoteInRow && (
+                                  <td className="max-w-[220px] truncate px-3 py-2.5 text-xs text-ink-500 dark:text-slate-400" title={p.note || ''}>
+                                    <HighlightText text={p.note || '—'} query={debouncedSearch} />
+                                  </td>
+                                )}
+                                <td className="px-3 py-2.5 whitespace-nowrap">
+                                  <div className="flex items-center justify-center gap-1">
+                                    {canEdit && (
+                                      <button
+                                        className="rounded-lg p-1.5 text-ink-400 hover:bg-ink-100 hover:text-brand-600 dark:hover:bg-slate-800"
+                                        onClick={() => openEdit(p)}
+                                        title="ویرایش این رکورد"
+                                      >
+                                        <Pencil className="h-4 w-4" />
+                                      </button>
                                     )}
+                                    {canDelete && (
+                                      <button
+                                        className="rounded-lg p-1.5 text-ink-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/50"
+                                        onClick={() => setConfirmId(p.id)}
+                                        title="حذف این رکورد"
+                                      >
+                                        <Trash2 className="h-4 w-4" />
+                                      </button>
+                                    )}
+                                    {!canEdit && !canDelete && <span className="text-xs text-slate-400">—</span>}
                                   </div>
-                                </td>
-                                <td className="px-4 py-3 text-center">
-                                  <span className="text-xs font-semibold text-brand-600 hover:underline dark:text-brand-400">
-                                    {isExpanded ? 'بستن ردیف‌ها' : 'مشاهده ردیف‌ها'}
-                                  </span>
                                 </td>
                               </tr>
-
-                              {/* ردیف‌های بازشونده فرزند این روز */}
-                              {isExpanded && g.records.map((p, idx) => (
-                                <tr
-                                  key={p.id}
-                                  className="border-b border-ink-100/60 bg-white/70 transition hover:bg-ink-50/50 dark:border-slate-800 dark:bg-slate-900/60 dark:hover:bg-slate-800/40"
-                                >
-                                  <td className="pr-10 pl-4 py-2.5 text-xs text-ink-600 dark:text-slate-300">
-                                    <div className="flex items-center gap-2">
-                                      <span className="text-[11px] font-bold text-slate-400 dark:text-slate-500">#{idx + 1}</span>
-                                      <span className="font-mono text-xs font-bold text-slate-800 dark:text-slate-200" dir="ltr">
-                                        {isDaily ? formatDate(p.date_from) : `${formatDate(p.date_from)} تا ${formatDate(p.date_to)}`}
-                                      </span>
-                                      {p.note ? (
-                                        <span className="text-ink-600 italic text-[11px] dark:text-slate-400">({p.note})</span>
-                                      ) : null}
-                                    </div>
-                                  </td>
-                                  {hourMode !== 'disabled' && (
-                                    <td className="px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-300" dir="ltr">
-                                      {(p.hour || '').slice(0, 5) || '—'}
-                                    </td>
-                                  )}
-                                  {lineMode !== 'disabled' && (
-                                    <td className="px-4 py-2.5 text-xs text-slate-700 dark:text-slate-300">
-                                      {p.line?.name ?? '—'}
-                                    </td>
-                                  )}
-                                  {contractorMode !== 'disabled' && (
-                                    <td className="px-4 py-2.5 text-xs text-slate-600 dark:text-slate-400">
-                                      {p.contractor?.name ?? '—'}
-                                    </td>
-                                  )}
-                                  <td className="px-4 py-2.5">
-                                    <div className="flex max-w-[380px] flex-wrap gap-1">
-                                      {Object.entries(p.outputs || {}).map(([k, v]) => (
-                                        typeof v === 'string' ? (
-                                          <span
-                                            key={k}
-                                            className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[11px] text-rose-700 dark:border-rose-900/50 dark:bg-rose-950/40 dark:text-rose-300"
-                                            title={v}
-                                          >
-                                            {tabOutputLabel(selectedTab, k)}: <span className="font-semibold">{v}</span>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    ) : (
+                      /* حالت دسته‌بندی‌شده بر اساس روز */
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-sm">
+                          <thead>
+                            <tr className="border-b border-ink-100 bg-ink-50/60 text-right text-xs text-ink-500 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-400">
+                              <th className="px-4 py-3 font-semibold">{isDaily ? 'تاریخ (روز)' : 'بازه تاریخ'}</th>
+                              {showHourCol && <th className="px-4 py-3 font-semibold">ساعت</th>}
+                              {showLineCol && <th className="px-4 py-3 font-semibold">خط تولید</th>}
+                              {showContractorCol && <th className="px-4 py-3 font-semibold">پیمانکار</th>}
+                              <th className="px-4 py-3 font-semibold">فیلدها و خلاصه (روز / رکورد)</th>
+                              <th className="px-4 py-3 font-semibold text-center">عملیات</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-ink-100 dark:divide-slate-700">
+                            {groupedByDay.map((g, gIdx) => {
+                              const isExpanded = isDateExpanded(g.date, gIdx)
+                              const hasMultiple = g.recordCount > 1
+                              const dayState = dayChildren[g.date]
+                              const dayRows = dayState?.items ?? []
+                              const dayTotal = dayState?.count ?? g.recordCount
+                              const dayPage = dayState?.page ?? 1
+                              const dayTotalPages = Math.max(1, Math.ceil(dayTotal / DAY_CHILD_PAGE_SIZE))
+                              const colSpanAll =
+                                3 +
+                                (showHourCol ? 1 : 0) +
+                                (showLineCol ? 1 : 0) +
+                                (showContractorCol ? 1 : 0)
+                              return (
+                                <Fragment key={g.date}>
+                                  {/* ردیف خلاصه روز */}
+                                  <tr
+                                    className="group cursor-pointer bg-slate-50/90 font-medium transition hover:bg-brand-50/40 dark:bg-slate-800/80 dark:hover:bg-slate-800"
+                                    onClick={() => toggleDate(g.date, gIdx)}
+                                  >
+                                    <td className="px-4 py-3 text-ink-800 dark:text-slate-100">
+                                      <div className="flex items-center gap-2">
+                                        <span className="flex h-6 w-6 items-center justify-center rounded-md bg-white text-ink-600 shadow-xs transition group-hover:bg-brand-100 group-hover:text-brand-700 dark:bg-slate-700 dark:text-slate-200">
+                                          {isExpanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                                        </span>
+                                        <div>
+                                          <span className="font-bold">{formatDateWithWeekday(g.date)}</span>
+                                          <span className={`mr-2 inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                                            hasMultiple
+                                              ? 'bg-brand-100 text-brand-800 dark:bg-brand-950/60 dark:text-brand-300'
+                                              : 'bg-slate-200/70 text-slate-700 dark:bg-slate-700 dark:text-slate-300'
+                                          }`}>
+                                            {formatNumber(g.recordCount)} رکورد
                                           </span>
-                                        ) : (
-                                          <span key={k} className="chip text-[11px]" title={k}>
-                                            {tabOutputLabel(selectedTab, k)}: <span className="font-semibold text-brand-600 dark:text-brand-400">{formatNumber(v, 2)}</span>
-                                          </span>
-                                        )
-                                      ))}
-                                    </div>
-                                    {p.linked_records_detail?.length ? (
-                                      <div className="mt-1 flex flex-wrap gap-1 text-[10px] text-amber-700 dark:text-amber-300">
-                                        {p.linked_records_detail.map((d) => (
-                                          <span key={d.tab_key} className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 dark:border-amber-800 dark:bg-amber-950/30">
-                                            {d.tab_name}: {formatDate(d.date_from!)}#{d.record_id}
-                                          </span>
-                                        ))}
+                                        </div>
                                       </div>
-                                    ) : null}
-                                  </td>
-                                  <td className="px-4 py-2.5">
-                                    <div className="flex items-center justify-center gap-1">
-                                      {canEdit && (
+                                    </td>
+                                    {showHourCol && (
+                                      <td className="px-4 py-3 text-xs text-ink-500 dark:text-slate-400">
+                                        {hasMultiple
+                                          ? `${formatNumber(g.recordCount)} نوبت ثبت`
+                                          : g.singleHour || '—'}
+                                      </td>
+                                    )}
+                                    {showLineCol && (
+                                      <td className="px-4 py-3 text-xs text-ink-600 dark:text-slate-300">
+                                        {g.lineNames.length ? g.lineNames.join('، ') : '—'}
+                                      </td>
+                                    )}
+                                    {showContractorCol && (
+                                      <td className="px-4 py-3 text-xs text-ink-500 dark:text-slate-400">
+                                        {g.contractorNames.length ? g.contractorNames.join('، ') : '—'}
+                                      </td>
+                                    )}
+                                    <td className="px-4 py-3">
+                                      <div className="flex max-w-[520px] flex-wrap gap-1.5">
+                                        {g.aggregatedOutputs.length === 0 && g.errorCount === 0 ? (
+                                          <span className="text-xs text-slate-400">—</span>
+                                        ) : (
+                                          <>
+                                            {g.aggregatedOutputs.map((item) => (
+                                              <button
+                                                key={`${item.source}:${item.key}`}
+                                                type="button"
+                                                onClick={(e) => {
+                                                  e.stopPropagation()
+                                                  cycleAggMode(item.source, item.key, item.name)
+                                                }}
+                                                className={`group/chip inline-flex items-center gap-1 rounded-xl border px-2 py-1 text-xs font-medium shadow-2xs transition cursor-pointer ${
+                                                  item.source === 'input'
+                                                    ? 'border-sky-200 bg-sky-50/70 text-sky-900 hover:border-sky-400 dark:border-sky-800 dark:bg-sky-950/30 dark:text-sky-200'
+                                                    : 'border-brand-200 bg-white text-brand-900 hover:border-brand-500 hover:bg-brand-50/70 dark:border-brand-800 dark:bg-slate-900 dark:text-brand-300 dark:hover:border-brand-600 dark:hover:bg-slate-800'
+                                                }`}
+                                                title={`حالت محاسبه: ${item.modeLabel} (${item.name}) — برای تغییر سریع حالت کلیک کنید`}
+                                              >
+                                                <span className="text-ink-500 dark:text-slate-400">
+                                                  {hasMultiple && (
+                                                    <span className={`font-bold ${
+                                                      item.source === 'input'
+                                                        ? 'text-sky-700 dark:text-sky-300'
+                                                        : 'text-brand-700 dark:text-brand-300'
+                                                    }`}>
+                                                      {item.modeLabel}{' '}
+                                                    </span>
+                                                  )}
+                                                  {item.name}:
+                                                </span>
+                                                <span className={`font-bold ${
+                                                  item.source === 'input'
+                                                    ? 'text-sky-700 dark:text-sky-300'
+                                                    : 'text-brand-600 dark:text-brand-400'
+                                                }`}>
+                                                  {formatNumber(item.value, 2)}
+                                                </span>
+                                                {item.unit && (
+                                                  <span className="text-[10px] text-slate-400 dark:text-slate-500">
+                                                    {item.unit}
+                                                  </span>
+                                                )}
+                                              </button>
+                                            ))}
+                                            {g.errorCount > 0 && (
+                                              <span className="inline-flex items-center rounded-xl border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] font-bold text-rose-700 dark:border-rose-900/50 dark:bg-rose-950/40 dark:text-rose-300">
+                                                {formatNumber(g.errorCount)} رکورد با خطا
+                                              </span>
+                                            )}
+                                          </>
+                                        )}
+                                      </div>
+                                    </td>
+                                    <td className="px-4 py-3 text-center">
+                                      <span className="text-xs font-semibold text-brand-600 hover:underline dark:text-brand-400">
+                                        {isExpanded ? 'بستن ردیف‌ها' : 'مشاهده ردیف‌ها'}
+                                      </span>
+                                    </td>
+                                  </tr>
+
+                                  {/* ردیف‌های بازشونده فرزند این روز (بارگذاری تنبل ۵۰تایی) */}
+                                  {isExpanded && !dayState && (
+                                    <tr className="border-b border-ink-100/60 bg-white/70 dark:border-slate-800 dark:bg-slate-900/60">
+                                      <td colSpan={colSpanAll} className="px-6 py-3 text-center text-xs">
                                         <button
-                                          className="rounded-lg p-1.5 text-ink-400 hover:bg-ink-100 hover:text-brand-600 dark:hover:bg-slate-800"
-                                          onClick={() => openEdit(p)}
-                                          title="ویرایش این رکورد"
+                                          type="button"
+                                          onClick={(e) => { e.stopPropagation(); loadDayChildren(g.date, 1) }}
+                                          className="btn-secondary !h-7 !px-3 text-xs font-bold"
                                         >
-                                          <Pencil className="h-4 w-4" />
+                                          بارگذاری ردیف‌های این روز ({formatNumber(g.recordCount)} رکورد)
                                         </button>
+                                      </td>
+                                    </tr>
+                                  )}
+                                  {isExpanded && dayState?.loading && dayRows.length === 0 && (
+                                    <tr className="border-b border-ink-100/60 bg-white/70 dark:border-slate-800 dark:bg-slate-900/60">
+                                      <td colSpan={colSpanAll} className="px-6 py-4 text-center text-xs text-slate-500">
+                                        <Loader2 className="inline-block h-4 w-4 animate-spin ml-1.5 text-brand-600" />
+                                        در حال بارگذاری رکوردهای {formatDate(g.date)}...
+                                      </td>
+                                    </tr>
+                                  )}
+                                  {isExpanded && dayRows.map((p, idx) => (
+                                    <tr
+                                      key={p.id}
+                                      className="border-b border-ink-100/60 bg-white/70 transition hover:bg-ink-50/50 dark:border-slate-800 dark:bg-slate-900/60 dark:hover:bg-slate-800/40"
+                                    >
+                                      <td className="pr-10 pl-4 py-2.5 text-xs text-ink-600 dark:text-slate-300">
+                                        <div className="flex items-center gap-2">
+                                          <span className="text-[11px] font-bold text-slate-400 dark:text-slate-500">
+                                            #{(dayPage - 1) * DAY_CHILD_PAGE_SIZE + idx + 1}
+                                          </span>
+                                          <span className="font-mono text-xs font-bold text-slate-800 dark:text-slate-200" dir="ltr">
+                                            {isDaily ? formatDate(p.date_from) : `${formatDate(p.date_from)} تا ${formatDate(p.date_to)}`}
+                                          </span>
+                                          {viewSettings.showNoteInRow && p.note ? (
+                                            <span className="text-ink-600 italic text-[11px] dark:text-slate-400">(<HighlightText text={p.note} query={debouncedSearch} />)</span>
+                                          ) : null}
+                                        </div>
+                                      </td>
+                                      {showHourCol && (
+                                        <td className="px-4 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-300" dir="ltr">
+                                          {(p.hour || '').slice(0, 5) || '—'}
+                                        </td>
                                       )}
-                                      {canDelete && (
-                                        <button
-                                          className="rounded-lg p-1.5 text-ink-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/50"
-                                          onClick={() => setConfirmId(p.id)}
-                                          title="حذف این رکورد"
-                                        >
-                                          <Trash2 className="h-4 w-4" />
-                                        </button>
+                                      {showLineCol && (
+                                        <td className="px-4 py-2.5 text-xs text-slate-700 dark:text-slate-300">
+                                          <HighlightText text={p.line?.name ?? '—'} query={debouncedSearch} />
+                                        </td>
                                       )}
-                                      {!canEdit && !canDelete && <span className="text-xs text-slate-400">—</span>}
-                                    </div>
-                                  </td>
-                                </tr>
-                              ))}
-                            </Fragment>
-                          )
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                  <div className="flex items-center justify-between border-t border-ink-100 px-4 py-3 dark:border-slate-700">
-                    <span className="text-xs text-ink-400">نمایش {Math.min((page - 1) * pageSize + 1, totalCount)} تا {Math.min(page * pageSize, totalCount)} از {totalCount} رکورد</span>
-                    <Pagination currentPage={page} totalPages={totalPages} onPageChange={(p) => { setPage(p); load() }} />
+                                      {showContractorCol && (
+                                        <td className="px-4 py-2.5 text-xs text-slate-600 dark:text-slate-400">
+                                          <HighlightText text={p.contractor?.name ?? '—'} query={debouncedSearch} />
+                                        </td>
+                                      )}
+                                      <td className="px-4 py-2.5">
+                                        <div className="flex max-w-[560px] flex-wrap gap-1.5">
+                                          {visibleInputDefs.map((inp) => {
+                                            const raw = p.inputs?.[inp.key]
+                                            if (raw === undefined || raw === null || raw === '') return null
+                                            const formatted =
+                                              inp.input_type === 'number' && !isNaN(Number(raw))
+                                                ? formatNumber(Number(raw), 2)
+                                                : String(raw)
+                                            return (
+                                              <span
+                                                key={`in-${inp.key}`}
+                                                className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] text-slate-700 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300"
+                                                title={inp.key}
+                                              >
+                                                <span className="text-slate-500 dark:text-slate-400">{inp.name}:</span>
+                                                <span className="font-semibold text-ink-800 dark:text-slate-100"><HighlightText text={formatted} query={debouncedSearch} /></span>
+                                                {inp.unit ? <span className="text-[10px] text-slate-400">{inp.unit}</span> : null}
+                                              </span>
+                                            )
+                                          })}
+                                          {visibleOutputKeys.map((k) => {
+                                            const v = p.outputs?.[k]
+                                            if (v === undefined || v === null || v === '') return null
+                                            const outDef = selectedTab?.outputs?.find((o) => o.key === k)
+                                            const isErrStr =
+                                              typeof v === 'string' &&
+                                              (outDef?.conditions?.on_error === 'store_error' || v.startsWith('خطا'))
+                                            return typeof v === 'string' ? (
+                                              <span
+                                                key={`out-${k}`}
+                                                className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] ${
+                                                  isErrStr
+                                                    ? 'border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900/50 dark:bg-rose-950/40 dark:text-rose-300'
+                                                    : 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-300'
+                                                }`}
+                                                title={v}
+                                              >
+                                                {tabOutputLabel(selectedTab, k)}: <span className="font-semibold">{v}</span>
+                                              </span>
+                                            ) : (
+                                              <span key={`out-${k}`} className="chip text-[11px]" title={k}>
+                                                {tabOutputLabel(selectedTab, k)}: <span className="font-semibold text-brand-600 dark:text-brand-400">{formatNumber(v, 2)}</span>
+                                              </span>
+                                            )
+                                          })}
+                                        </div>
+                                        {viewSettings.showLinkedInRow && p.linked_records_detail?.length ? (
+                                          <div className="mt-1 flex flex-wrap gap-1 text-[10px] text-amber-700 dark:text-amber-300">
+                                            {p.linked_records_detail.map((d) => (
+                                              <span key={d.tab_key} className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 dark:border-amber-800 dark:bg-amber-950/30">
+                                                {d.tab_name}: {formatDate(d.date_from!)}#{d.record_id}
+                                              </span>
+                                            ))}
+                                          </div>
+                                        ) : null}
+                                      </td>
+                                      <td className="px-4 py-2.5">
+                                        <div className="flex items-center justify-center gap-1">
+                                          {canEdit && (
+                                            <button
+                                              className="rounded-lg p-1.5 text-ink-400 hover:bg-ink-100 hover:text-brand-600 dark:hover:bg-slate-800"
+                                              onClick={() => openEdit(p)}
+                                              title="ویرایش این رکورد"
+                                            >
+                                              <Pencil className="h-4 w-4" />
+                                            </button>
+                                          )}
+                                          {canDelete && (
+                                            <button
+                                              className="rounded-lg p-1.5 text-ink-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/50"
+                                              onClick={() => setConfirmId(p.id)}
+                                              title="حذف این رکورد"
+                                            >
+                                              <Trash2 className="h-4 w-4" />
+                                            </button>
+                                          )}
+                                          {!canEdit && !canDelete && <span className="text-xs text-slate-400">—</span>}
+                                        </div>
+                                      </td>
+                                    </tr>
+                                  ))}
+                                  {isExpanded && dayState && dayTotal > DAY_CHILD_PAGE_SIZE && (
+                                    <tr className="border-b border-ink-200 bg-slate-50/70 dark:border-slate-700 dark:bg-slate-800/40">
+                                      <td colSpan={colSpanAll} className="px-6 py-2">
+                                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                                          <span className="text-slate-500 dark:text-slate-400">
+                                            نمایش {(dayPage - 1) * DAY_CHILD_PAGE_SIZE + 1} تا {Math.min(dayPage * DAY_CHILD_PAGE_SIZE, dayTotal)} از {formatNumber(dayTotal)} رکورد این روز
+                                            {dayState.loading && <Loader2 className="inline-block h-3.5 w-3.5 animate-spin mr-2 text-brand-600" />}
+                                          </span>
+                                          <div className="flex items-center gap-1.5">
+                                            <button
+                                              type="button"
+                                              disabled={dayPage <= 1 || dayState.loading}
+                                              onClick={(e) => { e.stopPropagation(); loadDayChildren(g.date, dayPage - 1) }}
+                                              className="btn-secondary !h-7 !px-2.5 text-xs font-bold disabled:opacity-40"
+                                            >
+                                              قبلی
+                                            </button>
+                                            <span className="px-2 font-mono text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                                              صفحه {dayPage} / {dayTotalPages}
+                                            </span>
+                                            <button
+                                              type="button"
+                                              disabled={dayPage >= dayTotalPages || dayState.loading}
+                                              onClick={(e) => { e.stopPropagation(); loadDayChildren(g.date, dayPage + 1) }}
+                                              className="btn-secondary !h-7 !px-2.5 text-xs font-bold disabled:opacity-40"
+                                            >
+                                              بعدی
+                                            </button>
+                                          </div>
+                                        </div>
+                                      </td>
+                                    </tr>
+                                  )}
+                                </Fragment>
+                              )
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                    <div className="flex items-center justify-between border-t border-ink-100 px-4 py-3 dark:border-slate-700">
+                      <span className="text-xs text-ink-400">
+                        {viewSettings.viewMode === 'flat'
+                          ? `نمایش رکورد ${Math.min((page - 1) * FLAT_PAGE_SIZE + 1, totalRecordsCount)} تا ${Math.min(page * FLAT_PAGE_SIZE, totalRecordsCount)} از ${formatNumber(totalRecordsCount)} رکورد`
+                          : `نمایش روز ${Math.min((page - 1) * pageSize + 1, totalCount)} تا ${Math.min(page * pageSize, totalCount)} از ${formatNumber(totalCount)} روز (${formatNumber(totalRecordsCount)} رکورد کل)`}
+                      </span>
+                      <Pagination currentPage={page} totalPages={totalPages} onPageChange={(p) => setPage(p)} />
+                    </div>
                   </div>
                 </div>
               )}
@@ -1016,14 +1781,16 @@ export default function FactoryTabs() {
       )}
 
       {selectedTab && (
-        <DailyAggregationsModal
-          open={aggModalOpen}
-          onClose={() => setAggModalOpen(false)}
+        <TabViewSettingsModal
+          open={viewSettingsOpen}
+          onClose={() => setViewSettingsOpen(false)}
           tab={selectedTab}
-          extraOutputKeys={Array.from(new Set(sorted.flatMap((r) => Object.keys(r.outputs || {}))))}
+          extraOutputKeys={allOutputKeys}
           customAggModes={customAggModes}
-          onSetMode={setOutputAggMode}
-          onReset={resetAggModes}
+          onSetOutputAggMode={setOutputAggMode}
+          settings={viewSettings}
+          onUpdateSettings={updateViewSettings}
+          onResetAll={resetAllViewSettings}
         />
       )}
     </div>

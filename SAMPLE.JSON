@@ -1,0 +1,3100 @@
+[
+  {
+    "widget_type": "filtered_list",
+    "title": "فاقد قیمت",
+    "order": 0,
+    "is_active": true,
+    "config": {
+      "columns": [
+        "in.name",
+        "in.code",
+        "in.stgcode",
+        "in.cnt",
+        "in.unt",
+        "in.rec",
+        "in.req",
+        "in.stgmn",
+        "in.sht",
+        "in.dis",
+        "in.hed",
+        "out.fee"
+      ],
+      "rules": [
+        {
+          "field": "out.fee",
+          "op": "eq",
+          "value": "0"
+        },
+        {
+          "field": "out.fee",
+          "op": "contains",
+          "value": "fee"
+        },
+        {
+          "field": "out.fee",
+          "op": "is_empty"
+        }
+      ],
+      "match": "any",
+      "search": "",
+      "sort_by": "meta.date",
+      "sort_dir": "asc",
+      "limit": 2000,
+      "show_summary": false,
+      "layout": {
+        "collapsible": true,
+        "collapsed": true
+      }
+    }
+  },
+  {
+    "widget_type": "filtered_list",
+    "title": "عدم وجود کد کالا در انبار",
+    "order": 1,
+    "is_active": true,
+    "config": {
+      "columns": [
+        "in.name",
+        "in.code",
+        "in.stgcode",
+        "in.cnt",
+        "in.unt",
+        "in.rec",
+        "in.req",
+        "in.hed",
+        "in.stgmn",
+        "in.sht",
+        "in.dis",
+        "out.fee",
+        "out.sum"
+      ],
+      "rules": [
+        {
+          "field": "in.stgcode",
+          "op": "is_empty"
+        },
+        {
+          "field": "in.stgcode",
+          "op": "eq",
+          "value": "*"
+        },
+        {
+          "field": "in.stgcode",
+          "op": "eq",
+          "value": "0"
+        }
+      ],
+      "match": "any",
+      "search": "",
+      "sort_by": "meta.date",
+      "sort_dir": "asc",
+      "limit": 2000,
+      "show_summary": true,
+      "layout": {
+        "collapsible": true,
+        "collapsed": true
+      }
+    }
+  },
+  {
+    "widget_type": "filtered_list",
+    "title": "پشتیبانی",
+    "order": 2,
+    "is_active": true,
+    "config": {
+      "columns": [
+        "in.name",
+        "in.code",
+        "in.stgcode",
+        "in.cnt",
+        "in.unt",
+        "in.rec",
+        "in.req",
+        "in.hed",
+        "in.stgmn",
+        "in.sht",
+        "in.dis",
+        "out.fee",
+        "out.sum"
+      ],
+      "rules": [
+        {
+          "field": "in.code",
+          "op": "starts_with",
+          "value": "100"
+        }
+      ],
+      "match": "any",
+      "search": "",
+      "sort_by": "meta.date",
+      "sort_dir": "asc",
+      "limit": 2000,
+      "show_summary": true,
+      "layout": {
+        "collapsible": true,
+        "collapsed": true
+      }
+    }
+  },
+  {
+    "widget_type": "kpi",
+    "title": "گروه بندی پشتیبانی",
+    "order": 3,
+    "is_active": true,
+    "config": {
+      "cards": [
+        {
+          "key": "k19",
+          "kind": "stat",
+          "label": "پشتیبانی",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "contains",
+              "value": "100"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k1",
+          "kind": "stat",
+          "label": "کد 100",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "eq",
+              "value": "100"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k2",
+          "kind": "stat",
+          "label": "کد 100CA ",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ريال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "100CA"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k3",
+          "kind": "stat",
+          "label": "کد 100EL ",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ريال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "100EL"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k4",
+          "kind": "stat",
+          "label": "کد 100GH ",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ريال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "100GH"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k5",
+          "kind": "stat",
+          "label": "کد 100HSE ",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ريال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "100HSE01"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k6",
+          "kind": "stat",
+          "label": "کد 100LT ",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ريال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "100LT"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k7",
+          "kind": "stat",
+          "label": "کد 100MO ",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ريال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "contains",
+              "value": "100MO"
+            }
+          ],
+          "match": "all"
+        },
+        {
+          "key": "k8",
+          "kind": "stat",
+          "label": "کد 100OB",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ريال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "contains",
+              "value": "100OB"
+            }
+          ],
+          "match": "all"
+        },
+        {
+          "key": "k9",
+          "kind": "stat",
+          "label": "کد 100PR",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ريال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "contains",
+              "value": "100PR"
+            }
+          ],
+          "match": "all"
+        },
+        {
+          "key": "k10",
+          "kind": "stat",
+          "label": "کد 100RW",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ريال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "contains",
+              "value": "100RW"
+            }
+          ],
+          "match": "all"
+        },
+        {
+          "key": "k11",
+          "kind": "stat",
+          "label": "کد 100SU",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ريال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "100SU"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k12",
+          "kind": "stat",
+          "label": "کد 100WB",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ريال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "100WB"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k13",
+          "kind": "stat",
+          "label": "کد 100WH",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ريال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "100WH"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k14",
+          "kind": "stat",
+          "label": "کد 100WS",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ريال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "100WS"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k15",
+          "kind": "stat",
+          "label": "کد 100MI",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ريال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "100MI"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k16",
+          "kind": "stat",
+          "label": "کد 100GW",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ريال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "100GW"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k17",
+          "kind": "stat",
+          "label": "کد 100PU",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ريال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "100PU"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k18",
+          "kind": "stat",
+          "label": "کد 100KI",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ريال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "100KI"
+            }
+          ],
+          "match": "any"
+        }
+      ],
+      "display": {
+        "layout_mode": "stack",
+        "show_sub_stats": false
+      },
+      "layout": {
+        "parent_id": 173,
+        "col_span": "half"
+      }
+    }
+  },
+  {
+    "widget_type": "kpi",
+    "title": "قیمت به ازای هر تن (ریال)",
+    "order": 4,
+    "is_active": true,
+    "config": {
+      "cards": [
+        {
+          "key": "k19",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن پشتیبانی",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ريال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "contains",
+              "value": "100"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k1",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن کد 100",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ريال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "eq",
+              "value": "100"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k2",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن کد 100CA ",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ريال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "100CA"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k3",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن کد 100EL ",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ريال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "100EL"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k4",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن کد 100GH ",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ريال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "100GH"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k5",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن کد 100HSE ",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ريال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "100HSE01"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k6",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن کد 100LT ",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ريال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "100LT"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k7",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن کد 100MO ",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ريال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "contains",
+              "value": "100MO"
+            }
+          ],
+          "match": "all"
+        },
+        {
+          "key": "k8",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن کد 100OB",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ريال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "contains",
+              "value": "100OB"
+            }
+          ],
+          "match": "all"
+        },
+        {
+          "key": "k9",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن کد 100PR",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ريال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "contains",
+              "value": "100PR"
+            }
+          ],
+          "match": "all"
+        },
+        {
+          "key": "k10",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن کد 100RW",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ريال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "contains",
+              "value": "100RW"
+            }
+          ],
+          "match": "all"
+        },
+        {
+          "key": "k11",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن کد 100SU",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ريال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "100SU"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k12",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن کد 100WB",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ريال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "100WB"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k13",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن کد 100WH",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ريال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "100WH"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k14",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن کد 100WS",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ريال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "100WS"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k15",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن کد 100MI",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ريال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "100MI"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k16",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن کد 100GW",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ريال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "100GW"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k17",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن کد 100PU",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ريال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "100PU"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k18",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن کد 100KI",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ريال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "100KI"
+            }
+          ],
+          "match": "any"
+        }
+      ],
+      "display": {
+        "layout_mode": "stack",
+        "show_sub_stats": false
+      },
+      "layout": {
+        "parent_id": 173,
+        "col_span": "half"
+      }
+    }
+  },
+  {
+    "widget_type": "filtered_list",
+    "title": "خط خردایش",
+    "order": 5,
+    "is_active": true,
+    "config": {
+      "columns": [
+        "in.name",
+        "in.code",
+        "in.stgcode",
+        "in.cnt",
+        "in.unt",
+        "in.rec",
+        "in.req",
+        "in.hed",
+        "in.stgmn",
+        "in.sht",
+        "in.dis",
+        "out.fee",
+        "out.sum"
+      ],
+      "rules": [
+        {
+          "field": "in.code",
+          "op": "starts_with",
+          "value": "105"
+        }
+      ],
+      "match": "any",
+      "search": "",
+      "sort_by": "meta.date",
+      "sort_dir": "asc",
+      "limit": 2000,
+      "show_summary": true,
+      "layout": {
+        "collapsible": true,
+        "collapsed": true
+      }
+    }
+  },
+  {
+    "widget_type": "kpi",
+    "title": "گروه بندی خط خردایش",
+    "order": 6,
+    "is_active": true,
+    "config": {
+      "cards": [
+        {
+          "key": "k1",
+          "kind": "stat",
+          "label": "کد 105",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "eq",
+              "value": "105"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k2",
+          "kind": "stat",
+          "label": "کد کد 105CR01-05  (هیدروکن)",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ريال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "105CR"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k3",
+          "kind": "stat",
+          "label": "کد 105CV01-14 (نوار نقاله)",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ريال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "105CV"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k4",
+          "kind": "stat",
+          "label": "کد 105FE01 (فیدر )",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ريال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "105FE"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k5",
+          "kind": "stat",
+          "label": "کد 105SC01-05 (سرند) ",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ريال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "105SC"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k6",
+          "kind": "stat",
+          "label": "کد 105CJ ",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ريال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "105CJ"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k7",
+          "kind": "stat",
+          "label": "کد 105PU ",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ريال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "contains",
+              "value": "105PU"
+            }
+          ],
+          "match": "all"
+        }
+      ],
+      "display": {
+        "layout_mode": "stack",
+        "show_sub_stats": false
+      },
+      "layout": {
+        "parent_id": 177,
+        "col_span": "half"
+      }
+    }
+  },
+  {
+    "widget_type": "kpi",
+    "title": "قیمت به ازای هر تن",
+    "order": 7,
+    "is_active": true,
+    "config": {
+      "cards": [
+        {
+          "key": "k1",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن کد 105",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ريال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "eq",
+              "value": "105"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k2",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن کد 105CR01-05  (هیدروکن) ",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ريال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "105CR"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k3",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن کد 105CV01-14 (نوار نقاله) ",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ريال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "105CV"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k4",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن کد 105FE01 (فیدر ) ",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ريال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "105FE"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k5",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن کد 105SC01-05 (سرند)",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ريال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "105SC"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k6",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن کد 105CJ  ",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ريال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "105CJ"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k7",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن کد 105PU ",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ريال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "contains",
+              "value": "105PU"
+            }
+          ],
+          "match": "all"
+        }
+      ],
+      "display": {
+        "layout_mode": "stack",
+        "show_sub_stats": false
+      },
+      "layout": {
+        "parent_id": 177,
+        "col_span": "half"
+      }
+    }
+  },
+  {
+    "widget_type": "filtered_list",
+    "title": "خط نرمایش",
+    "order": 8,
+    "is_active": true,
+    "config": {
+      "columns": [
+        "in.name",
+        "in.code",
+        "in.stgcode",
+        "in.cnt",
+        "in.unt",
+        "in.rec",
+        "in.req",
+        "in.hed",
+        "in.stgmn",
+        "in.sht",
+        "in.dis",
+        "out.fee",
+        "out.sum"
+      ],
+      "rules": [
+        {
+          "field": "in.code",
+          "op": "starts_with",
+          "value": "110"
+        }
+      ],
+      "match": "any",
+      "search": "",
+      "sort_by": "meta.date",
+      "sort_dir": "asc",
+      "limit": 2000,
+      "show_summary": true,
+      "layout": {
+        "collapsible": true,
+        "collapsed": true
+      }
+    }
+  },
+  {
+    "widget_type": "kpi",
+    "title": "گروه بندی کد 110",
+    "order": 9,
+    "is_active": true,
+    "config": {
+      "cards": [
+        {
+          "key": "k1",
+          "kind": "stat",
+          "label": "کد 110",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "eq",
+              "value": "110"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k2",
+          "kind": "stat",
+          "label": "کد 110MI01-02 (آسیا)",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "110MI"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k3",
+          "kind": "stat",
+          "label": "کد 110PU01-18 (پمپ اسلاری)",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "110PU"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k4",
+          "kind": "stat",
+          "label": "کد 110SE01-02 (لیمز)",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "110SE"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k5",
+          "kind": "stat",
+          "label": "کد 110SU02 (پمپ)",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "110SU"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k6",
+          "kind": "stat",
+          "label": "کد 110CV01 (نوار نقاله)",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "110CV"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k7",
+          "kind": "stat",
+          "label": "کد 110TR01,02 (سرند ترومل)",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "110TR"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k8",
+          "kind": "stat",
+          "label": "کد 110HC01-04 (هیدروسیکلون)",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "110HC"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k9",
+          "kind": "stat",
+          "label": "کد 110EW01",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "110EW"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k10",
+          "kind": "stat",
+          "label": "کد 110WF (ویفیدر)",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "110WF"
+            }
+          ],
+          "match": "any"
+        }
+      ],
+      "display": {
+        "layout_mode": "stack",
+        "show_sub_stats": false
+      },
+      "layout": {
+        "parent_id": 180,
+        "col_span": "half"
+      }
+    }
+  },
+  {
+    "widget_type": "kpi",
+    "title": "قیمت به ازای هر تن",
+    "order": 10,
+    "is_active": true,
+    "config": {
+      "cards": [
+        {
+          "key": "k1",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن کد 110",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "eq",
+              "value": "110"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k2",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن کد 110MI01-02 (آسیا)",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "110MI"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k3",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن کد 110PU01-18 (پمپ اسلاری)",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "110PU"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k4",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن کد 110SE01-02 (لیمز)",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "110SE"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k5",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن کد 110SU02 (پمپ)",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "110SU"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k6",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن کد 110CV01 (نوار نقاله)",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "110CV"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k7",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن کد 110TR01,02 (سرند ترومل)",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "110TR"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k8",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن کد 110HC01-04 (هیدروسیکلون)",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "110HC"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k9",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن کد 110EW01",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "110EW"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k10",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن کد 110WF (ویفیدر)",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "110WF"
+            }
+          ],
+          "match": "any"
+        }
+      ],
+      "display": {
+        "layout_mode": "stack",
+        "show_sub_stats": false
+      },
+      "layout": {
+        "parent_id": 180,
+        "col_span": "half"
+      }
+    }
+  },
+  {
+    "widget_type": "filtered_list",
+    "title": "تغلیظ",
+    "order": 11,
+    "is_active": true,
+    "config": {
+      "columns": [
+        "in.name",
+        "in.code",
+        "in.stgcode",
+        "in.cnt",
+        "in.unt",
+        "in.rec",
+        "in.req",
+        "in.hed",
+        "in.stgmn",
+        "in.sht",
+        "in.dis",
+        "out.fee",
+        "out.sum"
+      ],
+      "rules": [
+        {
+          "field": "in.code",
+          "op": "starts_with",
+          "value": "115"
+        }
+      ],
+      "match": "any",
+      "search": "",
+      "sort_by": "meta.date",
+      "sort_dir": "asc",
+      "limit": 2000,
+      "show_summary": true,
+      "layout": {
+        "collapsible": true,
+        "collapsed": true
+      }
+    }
+  },
+  {
+    "widget_type": "kpi",
+    "title": "گروه بندی کد 115",
+    "order": 12,
+    "is_active": true,
+    "config": {
+      "cards": [
+        {
+          "key": "k1",
+          "kind": "stat",
+          "label": "کد 115 (پمپ)",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "eq",
+              "value": "115"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k2",
+          "kind": "stat",
+          "label": "کد 115PU0-23",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "115PU"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k3",
+          "kind": "stat",
+          "label": "کد 115SP01-02",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "115SP"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k4",
+          "kind": "stat",
+          "label": "کد 115SU",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "115SU"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k5",
+          "kind": "stat",
+          "label": "کد 115HI",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "115HI"
+            }
+          ],
+          "match": "any"
+        }
+      ],
+      "display": {
+        "layout_mode": "stack",
+        "show_sub_stats": false
+      },
+      "layout": {
+        "parent_id": 183,
+        "col_span": "half"
+      }
+    }
+  },
+  {
+    "widget_type": "kpi",
+    "title": "قیمت به ازای هر تن",
+    "order": 13,
+    "is_active": true,
+    "config": {
+      "cards": [
+        {
+          "key": "k1",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن کد 115 (پمپ)",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "eq",
+              "value": "115"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k2",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن کد 115PU0-23",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "115PU"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k3",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن کد 115SP01-02",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "115SP"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k4",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن کد 115SU",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "115SU"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k5",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن کد 115HI",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "115HI"
+            }
+          ],
+          "match": "any"
+        }
+      ],
+      "display": {
+        "layout_mode": "stack",
+        "show_sub_stats": false
+      },
+      "layout": {
+        "parent_id": 183,
+        "col_span": "half"
+      }
+    }
+  },
+  {
+    "widget_type": "filtered_list",
+    "title": "موتورخانه و دیزل ژنراتور",
+    "order": 14,
+    "is_active": true,
+    "config": {
+      "columns": [
+        "in.name",
+        "in.code",
+        "in.stgcode",
+        "in.cnt",
+        "in.unt",
+        "in.rec",
+        "in.req",
+        "in.hed",
+        "in.stgmn",
+        "in.sht",
+        "in.dis",
+        "out.fee",
+        "out.sum"
+      ],
+      "rules": [
+        {
+          "field": "in.code",
+          "op": "starts_with",
+          "value": "120"
+        }
+      ],
+      "match": "any",
+      "search": "",
+      "sort_by": "meta.date",
+      "sort_dir": "asc",
+      "limit": 2000,
+      "show_summary": true,
+      "layout": {
+        "collapsible": true,
+        "collapsed": true
+      }
+    }
+  },
+  {
+    "widget_type": "kpi",
+    "title": "گروه بندی کد 120",
+    "order": 15,
+    "is_active": true,
+    "config": {
+      "cards": [
+        {
+          "key": "k1",
+          "kind": "stat",
+          "label": "کد 120CS01",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "120CS"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k2",
+          "kind": "stat",
+          "label": "کد 120DG",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "120DG"
+            }
+          ],
+          "match": "any"
+        }
+      ],
+      "display": {
+        "layout_mode": "stack",
+        "show_sub_stats": false
+      },
+      "layout": {
+        "parent_id": 186,
+        "col_span": "half"
+      }
+    }
+  },
+  {
+    "widget_type": "kpi",
+    "title": "قیمت به ازای هر تن",
+    "order": 16,
+    "is_active": true,
+    "config": {
+      "cards": [
+        {
+          "key": "k1",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن کد 120CS01",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "120CS"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k2",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن کد 120DG",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "120DG"
+            }
+          ],
+          "match": "any"
+        }
+      ],
+      "display": {
+        "layout_mode": "stack",
+        "show_sub_stats": false
+      },
+      "layout": {
+        "parent_id": 186,
+        "col_span": "half"
+      }
+    }
+  },
+  {
+    "widget_type": "filtered_list",
+    "title": "ترنسپورت صنعتی و وسایل نقلیه",
+    "order": 17,
+    "is_active": true,
+    "config": {
+      "columns": [
+        "in.name",
+        "in.code",
+        "in.stgcode",
+        "in.cnt",
+        "in.unt",
+        "in.rec",
+        "in.req",
+        "in.hed",
+        "in.stgmn",
+        "in.sht",
+        "in.dis",
+        "out.fee",
+        "out.sum"
+      ],
+      "rules": [
+        {
+          "field": "in.code",
+          "op": "starts_with",
+          "value": "125"
+        }
+      ],
+      "match": "any",
+      "search": "",
+      "sort_by": "meta.date",
+      "sort_dir": "asc",
+      "limit": 2000,
+      "show_summary": true,
+      "layout": {
+        "collapsible": true,
+        "collapsed": true
+      }
+    }
+  },
+  {
+    "widget_type": "kpi",
+    "title": "گروه بندی کد 125",
+    "order": 18,
+    "is_active": true,
+    "config": {
+      "cards": [
+        {
+          "key": "k1",
+          "kind": "stat",
+          "label": "کد 125ZL",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "125ZL"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k2",
+          "kind": "stat",
+          "label": "کد 125CS",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "125CS"
+            }
+          ],
+          "match": "any"
+        }
+      ],
+      "display": {
+        "layout_mode": "stack",
+        "show_sub_stats": false
+      },
+      "layout": {
+        "parent_id": 189,
+        "col_span": "half"
+      }
+    }
+  },
+  {
+    "widget_type": "kpi",
+    "title": "قیمت به ازای هر تن",
+    "order": 19,
+    "is_active": true,
+    "config": {
+      "cards": [
+        {
+          "key": "k1",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن کد 125ZL",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "125ZL"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k2",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن کد 125CS",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "125CS"
+            }
+          ],
+          "match": "any"
+        }
+      ],
+      "display": {
+        "layout_mode": "stack",
+        "show_sub_stats": false
+      },
+      "layout": {
+        "parent_id": 189,
+        "col_span": "half"
+      }
+    }
+  },
+  {
+    "widget_type": "filtered_list",
+    "title": "آبگیری",
+    "order": 20,
+    "is_active": true,
+    "config": {
+      "columns": [
+        "in.name",
+        "in.code",
+        "in.stgcode",
+        "in.cnt",
+        "in.unt",
+        "in.rec",
+        "in.req",
+        "in.hed",
+        "in.stgmn",
+        "in.sht",
+        "in.dis",
+        "out.fee",
+        "out.sum"
+      ],
+      "rules": [
+        {
+          "field": "in.code",
+          "op": "starts_with",
+          "value": "130"
+        }
+      ],
+      "match": "any",
+      "search": "",
+      "sort_by": "meta.date",
+      "sort_dir": "asc",
+      "limit": 2000,
+      "show_summary": true,
+      "layout": {
+        "collapsible": true,
+        "collapsed": true
+      }
+    }
+  },
+  {
+    "widget_type": "kpi",
+    "title": "گروه بندی آبگیری",
+    "order": 21,
+    "is_active": true,
+    "config": {
+      "cards": [
+        {
+          "key": "k1",
+          "kind": "stat",
+          "label": "کد 130FI01-02",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "130FI"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k2",
+          "kind": "stat",
+          "label": "کد 130CV01-04 (فیلتر دیسکی)",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "130CV"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k3",
+          "kind": "stat",
+          "label": "کد 130PT02",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "130PT"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k4",
+          "kind": "stat",
+          "label": "کد 130PU",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "130PU"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k5",
+          "kind": "stat",
+          "label": "کد 130TH01 (تیکنر)",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "130TH"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k6",
+          "kind": "stat",
+          "label": "کد 130CF01",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "130CF"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k7",
+          "kind": "stat",
+          "label": "کد 130VP01-02",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "130VP"
+            }
+          ],
+          "match": "any"
+        }
+      ],
+      "display": {
+        "layout_mode": "stack",
+        "show_sub_stats": false
+      },
+      "layout": {
+        "parent_id": 192,
+        "col_span": "half"
+      }
+    }
+  },
+  {
+    "widget_type": "kpi",
+    "title": "قیمت به ازای هر تن",
+    "order": 22,
+    "is_active": true,
+    "config": {
+      "cards": [
+        {
+          "key": "k1",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن کد 130FI01-02",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "130FI"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k2",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن کد 130CV01-04 (فیلتر دیسکی)",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "130CV"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k3",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن کد 130PT02",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "130PT"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k4",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن کد 130PU",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "130PU"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k5",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن کد 130TH01 (تیکنر)",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "130TH"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k6",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن کد 130CF01",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "130CF"
+            }
+          ],
+          "match": "any"
+        },
+        {
+          "key": "k7",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن کد 130VP01-02",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "130VP"
+            }
+          ],
+          "match": "any"
+        }
+      ],
+      "display": {
+        "layout_mode": "stack",
+        "show_sub_stats": false
+      },
+      "layout": {
+        "parent_id": 192,
+        "col_span": "half"
+      }
+    }
+  },
+  {
+    "widget_type": "filtered_list",
+    "title": "رادیکس",
+    "order": 23,
+    "is_active": true,
+    "config": {
+      "columns": [
+        "in.name",
+        "in.code",
+        "in.stgcode",
+        "in.cnt",
+        "in.unt",
+        "in.rec",
+        "in.req",
+        "in.stgmn",
+        "in.sht",
+        "in.dis",
+        "in.hed",
+        "out.fee",
+        "out.sum"
+      ],
+      "rules": [
+        {
+          "field": "in.code",
+          "op": "contains",
+          "value": "135"
+        }
+      ],
+      "match": "any",
+      "search": "",
+      "sort_by": "meta.date",
+      "sort_dir": "asc",
+      "limit": 2000,
+      "show_summary": true,
+      "layout": {
+        "collapsible": true,
+        "collapsed": true
+      }
+    }
+  },
+  {
+    "widget_type": "filtered_list",
+    "title": "روغن",
+    "order": 24,
+    "is_active": true,
+    "config": {
+      "columns": [
+        "in.name",
+        "in.code",
+        "in.stgcode",
+        "in.cnt",
+        "in.unt",
+        "in.rec",
+        "in.req",
+        "in.stgmn",
+        "in.sht",
+        "in.dis",
+        "in.hed",
+        "out.fee",
+        "out.sum"
+      ],
+      "rules": [
+        {
+          "field": "in.name",
+          "op": "contains",
+          "value": "روغن"
+        }
+      ],
+      "match": "any",
+      "search": "",
+      "sort_by": "meta.date",
+      "sort_dir": "asc",
+      "limit": 2000,
+      "show_summary": true,
+      "layout": {
+        "collapsible": true,
+        "collapsed": true
+      }
+    }
+  },
+  {
+    "widget_type": "filtered_list",
+    "title": "پمپ",
+    "order": 25,
+    "is_active": true,
+    "config": {
+      "columns": [
+        "in.name",
+        "in.code",
+        "in.stgcode",
+        "in.cnt",
+        "in.unt",
+        "in.rec",
+        "in.req",
+        "in.stgmn",
+        "in.sht",
+        "in.dis",
+        "in.hed",
+        "out.fee",
+        "out.sum"
+      ],
+      "rules": [
+        {
+          "field": "in.name",
+          "op": "contains",
+          "value": "پمپ"
+        }
+      ],
+      "match": "any",
+      "search": "",
+      "sort_by": "meta.date",
+      "sort_dir": "asc",
+      "limit": 2000,
+      "show_summary": true,
+      "layout": {
+        "collapsible": true,
+        "collapsed": true
+      }
+    }
+  },
+  {
+    "widget_type": "filtered_list",
+    "title": "بلبرینگ",
+    "order": 26,
+    "is_active": true,
+    "config": {
+      "columns": [
+        "in.name",
+        "in.code",
+        "in.stgcode",
+        "in.cnt",
+        "in.unt",
+        "in.rec",
+        "in.req",
+        "in.stgmn",
+        "in.sht",
+        "in.dis",
+        "in.hed",
+        "out.fee",
+        "out.sum"
+      ],
+      "rules": [
+        {
+          "field": "in.name",
+          "op": "contains",
+          "value": "بلبرینگ"
+        }
+      ],
+      "match": "any",
+      "search": "",
+      "sort_by": "meta.date",
+      "sort_dir": "asc",
+      "limit": 2000,
+      "show_summary": true,
+      "layout": {
+        "collapsible": true,
+        "collapsed": true
+      }
+    }
+  },
+  {
+    "widget_type": "filtered_list",
+    "title": "توری",
+    "order": 27,
+    "is_active": true,
+    "config": {
+      "columns": [
+        "in.name",
+        "in.code",
+        "in.stgcode",
+        "in.cnt",
+        "in.unt",
+        "in.rec",
+        "in.req",
+        "in.stgmn",
+        "in.sht",
+        "in.dis",
+        "in.hed",
+        "out.fee",
+        "out.sum"
+      ],
+      "rules": [
+        {
+          "field": "in.name",
+          "op": "contains",
+          "value": "توری"
+        }
+      ],
+      "match": "any",
+      "search": "",
+      "sort_by": "meta.date",
+      "sort_dir": "asc",
+      "limit": 2000,
+      "show_summary": true,
+      "layout": {
+        "collapsible": true,
+        "collapsed": true
+      }
+    }
+  },
+  {
+    "widget_type": "filtered_list",
+    "title": "رولیک",
+    "order": 28,
+    "is_active": true,
+    "config": {
+      "columns": [
+        "in.name",
+        "in.code",
+        "in.stgcode",
+        "in.cnt",
+        "in.unt",
+        "in.rec",
+        "in.req",
+        "in.stgmn",
+        "in.sht",
+        "in.dis",
+        "in.hed",
+        "out.fee",
+        "out.sum"
+      ],
+      "rules": [
+        {
+          "field": "in.name",
+          "op": "contains",
+          "value": "رولیک"
+        }
+      ],
+      "match": "any",
+      "search": "",
+      "sort_by": "meta.date",
+      "sort_dir": "asc",
+      "limit": 2000,
+      "show_summary": true,
+      "layout": {
+        "collapsible": true,
+        "collapsed": true
+      }
+    }
+  },
+  {
+    "widget_type": "filtered_list",
+    "title": "الکتروموتور و الکتروگیربکس",
+    "order": 29,
+    "is_active": true,
+    "config": {
+      "columns": [
+        "in.name",
+        "in.code",
+        "in.stgcode",
+        "in.cnt",
+        "in.unt",
+        "in.rec",
+        "in.req",
+        "in.stgmn",
+        "in.sht",
+        "in.dis",
+        "in.hed",
+        "out.fee",
+        "out.sum"
+      ],
+      "rules": [
+        {
+          "field": "in.name",
+          "op": "contains",
+          "value": "الکتروموتور"
+        },
+        {
+          "field": "in.name",
+          "op": "contains",
+          "value": "الکتروگیربکس"
+        }
+      ],
+      "match": "any",
+      "search": "",
+      "sort_by": "meta.date",
+      "sort_dir": "asc",
+      "limit": 2000,
+      "show_summary": true,
+      "layout": {
+        "collapsible": true,
+        "collapsed": true
+      }
+    }
+  }
+]

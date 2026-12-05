@@ -36,18 +36,8 @@ interface UserFormState {
   custom: Record<string, 'default' | 'granted' | 'denied'>
 }
 
-function TriSelect({ value, onChange }: { value: string; onChange: (v: 'default' | 'granted' | 'denied') => void }) {
-  return (
-    <select className="input !py-1.5 text-xs" value={value} onChange={(e) => onChange(e.target.value as any)}>
-      <option value="default">پیش‌فرض</option>
-      <option value="granted">مجاز</option>
-      <option value="denied">ممنوع</option>
-    </select>
-  )
-}
-
 export default function UsersPage() {
-  const { user } = useAuth()
+  const { user, refreshUser } = useAuth()
   const { factories } = useFactory()
   const { notify } = useToast()
   const isFullAdmin = user?.role === 'admin' || user?.is_superuser
@@ -74,7 +64,8 @@ export default function UsersPage() {
   // ── نقش‌ها ──
   const [permsCatalog, setPermsCatalog] = useState<PermissionDef[]>([])
   const [matrix, setMatrix] = useState<Record<Role, Record<string, boolean>> | null>(null)
-  const [activeRole, setActiveRole] = useState<Role>('admin')
+  const [restrictedByRole, setRestrictedByRole] = useState<Partial<Record<Role, string[]>>>({})
+  const [activeRole, setActiveRole] = useState<Role>('manager')
   const [draft, setDraft] = useState<Record<string, boolean>>({})
 
   const loadUsers = useCallback(() => {
@@ -92,8 +83,12 @@ export default function UsersPage() {
       .then((d) => {
         setPermsCatalog(d.permissions)
         setMatrix(d.matrix)
-        setActiveRole((prev) => (d.matrix[prev] ? prev : d.roles[0]?.value || 'admin'))
-        setDraft(d.matrix[d.roles[0]?.value || 'admin'] || {})
+        setRestrictedByRole(d.restricted_by_role || {})
+        setActiveRole((prev) => {
+          const chosen = d.matrix[prev] ? prev : d.roles[0]?.value || 'manager'
+          setDraft(d.matrix[chosen] || {})
+          return chosen
+        })
       })
       .catch((e) => notify(e.message || 'خطا در دریافت نقش‌ها', 'error'))
   }, [notify])
@@ -181,6 +176,7 @@ export default function UsersPage() {
       await updateRoleMatrix(activeRole, enabled)
       notify('دسترسی‌های نقش ذخیره شد')
       loadRoles()
+      refreshUser()
     } catch (e: any) { notify(e.message || 'خطا در ذخیره', 'error') }
     finally { setSaving(false) }
   }
@@ -190,13 +186,34 @@ export default function UsersPage() {
     setDraft({ ...matrix[activeRole] })
   }
 
-  const groups = useMemo(() => {
-    const g = new Map<string, PermissionDef[]>()
-    permsCatalog.forEach((p) => {
-      if (!g.has(p.group)) g.set(p.group, [])
-      g.get(p.group)!.push(p)
+  const toggleGroupPermissions = (perms: PermissionDef[], enable: boolean) => {
+    const restrictedSet = new Set(restrictedByRole[activeRole] || [])
+    setDraft((prev) => {
+      const next = { ...prev }
+      perms.forEach((p) => {
+        if (!restrictedSet.has(p.code)) next[p.code] = enable
+      })
+      return next
     })
-    return [...g.entries()]
+  }
+
+  const { generalGroups, tabGroups } = useMemo(() => {
+    const gMap = new Map<string, PermissionDef[]>()
+    const tMap = new Map<string, PermissionDef[]>()
+    permsCatalog.forEach((p) => {
+      if (p.tab_id != null) {
+        const key = `${p.tab_id}:${p.group}`
+        if (!tMap.has(key)) tMap.set(key, [])
+        tMap.get(key)!.push(p)
+      } else {
+        if (!gMap.has(p.group)) gMap.set(p.group, [])
+        gMap.get(p.group)!.push(p)
+      }
+    })
+    return {
+      generalGroups: [...gMap.entries()],
+      tabGroups: [...tMap.values()],
+    }
   }, [permsCatalog])
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize))
@@ -327,26 +344,153 @@ export default function UsersPage() {
           </div>
 
           {!matrix ? <Loading /> : (
-            <div className="grid grid-cols-1 gap-5 p-4 md:grid-cols-2 xl:grid-cols-3">
-              {groups.map(([group, perms]) => (
-                <div key={group} className="rounded-xl border border-ink-100 p-3 dark:border-slate-700">
-                  <div className="mb-2 flex items-center gap-2 text-xs font-bold text-ink-600 dark:text-slate-300">
-                    <UserCog className="h-3.5 w-3.5 text-brand-500" /> {group}
+            <div className="space-y-4 p-4">
+              {activeRole === 'admin' && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-xs font-medium text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
+                  نقش <b>مدیر سیستم (ادمین)</b> به‌صورت خودکار دارای تمام دسترسی‌ها (شامل تنظیمات، مدیریت تب‌ها، گزارش‌ساز و دسترسی‌ها) است.
+                </div>
+              )}
+              {activeRole === 'manager' && (
+                <div className="rounded-xl border border-brand-200 bg-brand-50/70 px-3.5 py-2.5 text-xs font-medium text-brand-900 dark:border-brand-900/50 dark:bg-brand-950/30 dark:text-brand-200">
+                  برای <b>مدیر کارخانه</b> می‌توانید دقیقاً مشخص کنید که به بخش تنظیمات، ساختار تب‌ها و طراحی ویجت‌ها دسترسی داشته باشد یا فقط در اختیار ادمین بماند.
+                </div>
+              )}
+              {(activeRole === 'operator' || activeRole === 'viewer') && (
+                <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-300">
+                  موارد تنظیمات کارخانه، ساختار تب‌ها، طراحی ویجت‌ها و مدیریت کاربران برای نقش <b>{ROLE_LABELS[activeRole]}</b> قفل و غیرفعال هستند (فقط ادمین / انتخابی برای مدیر کارخانه).
+                </div>
+              )}
+              <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+                {generalGroups.map(([group, perms]) => (
+                  <div key={group} className="rounded-xl border border-ink-100 p-3 dark:border-slate-700">
+                    <div className="mb-2 flex items-center justify-between gap-2 text-xs font-bold text-ink-600 dark:text-slate-300">
+                      <span className="flex items-center gap-1.5">
+                        <UserCog className="h-3.5 w-3.5 text-brand-500" /> {group}
+                      </span>
+                    </div>
+                    <div className="space-y-1.5">
+                      {perms.map((p) => {
+                        const isRestricted = (restrictedByRole[activeRole] || []).includes(p.code)
+                        const isLockedAdmin = activeRole === 'admin'
+                        const checked = isLockedAdmin ? true : isRestricted ? false : !!draft[p.code]
+                        const disabled = !canManageRoles || isRestricted || isLockedAdmin
+                        return (
+                          <label
+                            key={p.code}
+                            title={isRestricted ? 'این دسترسی فقط برای ادمین و به‌صورت انتخابی برای مدیر کارخانه مجاز است' : p.code}
+                            className={`flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-xs transition ${
+                              disabled ? 'cursor-not-allowed opacity-75' : 'cursor-pointer'
+                            } ${checked ? 'bg-emerald-50/70 dark:bg-emerald-950/30' : 'bg-ink-50/40 dark:bg-slate-800/40'}`}
+                          >
+                            <span className="flex-1 text-ink-700 dark:text-slate-300">
+                              {p.label}
+                              {isRestricted && (
+                                <span className="mr-1.5 inline-block rounded bg-slate-200/80 px-1.5 py-0.5 text-[10px] font-bold text-slate-600 dark:bg-slate-700 dark:text-slate-300">
+                                  ادمین/مدیر
+                                </span>
+                              )}
+                            </span>
+                            <input
+                              type="checkbox"
+                              className="accent-emerald-600"
+                              checked={checked}
+                              disabled={disabled}
+                              onChange={() => setDraft((d) => ({ ...d, [p.code]: !d[p.code] }))}
+                            />
+                          </label>
+                        )
+                      })}
+                    </div>
                   </div>
-                  <div className="space-y-1.5">
-                    {perms.map((p) => {
-                      const checked = !!draft[p.code]
+                ))}
+              </div>
+
+              {tabGroups.length > 0 && (
+                <div className="space-y-3 border-t border-ink-100 pt-4 dark:border-slate-700">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-extrabold text-ink-800 dark:text-slate-100">
+                        دسترسی‌های اختصاصی به ازای هر تب کارخانه
+                      </h3>
+                      <p className="text-[11px] text-ink-500 dark:text-slate-400">
+                        برای هر تب می‌توانید مشاهده، ثبت، ویرایش، حذف، تنظیمات نمایش، تنظیمات تب و طراحی ویجت‌ها را مستقل از سایر تب‌ها کنترل کنید.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+                    {tabGroups.map((perms) => {
+                      const first = perms[0]
+                      const isLockedAdmin = activeRole === 'admin'
                       return (
-                        <label key={p.code} className={`flex cursor-pointer items-center justify-between rounded-lg px-2 py-1.5 text-xs transition ${checked ? 'bg-emerald-50/70 dark:bg-emerald-950/30' : 'bg-ink-50/40 dark:bg-slate-800/40'}`}>
-                          <span className="text-ink-700 dark:text-slate-300">{p.label}</span>
-                          <input type="checkbox" className="accent-emerald-600" checked={checked} disabled={!canManageRoles}
-                            onChange={() => setDraft((d) => ({ ...d, [p.code]: !d[p.code] }))} />
-                        </label>
+                        <div key={first.tab_id} className="rounded-xl border border-brand-200/70 bg-brand-50/20 p-3 dark:border-slate-700 dark:bg-slate-800/30">
+                          <div className="mb-2 flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="truncate text-xs font-extrabold text-ink-800 dark:text-slate-100">
+                                {first.tab_name}
+                              </div>
+                              {first.factory_name && (
+                                <div className="text-[10px] font-medium text-ink-400 dark:text-slate-400">
+                                  {first.factory_name}
+                                </div>
+                              )}
+                            </div>
+                            {canManageRoles && !isLockedAdmin && (
+                              <div className="flex shrink-0 items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => toggleGroupPermissions(perms, true)}
+                                  className="rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-900/50 dark:bg-emerald-950/40 dark:text-emerald-300"
+                                >
+                                  همه
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => toggleGroupPermissions(perms, false)}
+                                  className="rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-bold text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                                >
+                                  هیچ‌کدام
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                          <div className="space-y-1.5">
+                            {perms.map((p) => {
+                              const isRestricted = (restrictedByRole[activeRole] || []).includes(p.code)
+                              const checked = isLockedAdmin ? true : isRestricted ? false : !!draft[p.code]
+                              const disabled = !canManageRoles || isRestricted || isLockedAdmin
+                              return (
+                                <label
+                                  key={p.code}
+                                  title={isRestricted ? 'این دسترسی فقط برای ادمین و به‌صورت انتخابی برای مدیر کارخانه مجاز است' : p.code}
+                                  className={`flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-xs transition ${
+                                    disabled ? 'cursor-not-allowed opacity-75' : 'cursor-pointer'
+                                  } ${checked ? 'bg-emerald-50/70 dark:bg-emerald-950/30' : 'bg-white/70 dark:bg-slate-900/40'}`}
+                                >
+                                  <span className="flex-1 text-ink-700 dark:text-slate-300">
+                                    {p.label}
+                                    {isRestricted && (
+                                      <span className="mr-1.5 inline-block rounded bg-slate-200/80 px-1.5 py-0.5 text-[10px] font-bold text-slate-600 dark:bg-slate-700 dark:text-slate-300">
+                                        ادمین/مدیر
+                                      </span>
+                                    )}
+                                  </span>
+                                  <input
+                                    type="checkbox"
+                                    className="accent-emerald-600"
+                                    checked={checked}
+                                    disabled={disabled}
+                                    onChange={() => setDraft((d) => ({ ...d, [p.code]: !d[p.code] }))}
+                                  />
+                                </label>
+                              )
+                            })}
+                          </div>
+                        </div>
                       )
                     })}
                   </div>
                 </div>
-              ))}
+              )}
             </div>
           )}
         </div>
@@ -391,16 +535,36 @@ export default function UsersPage() {
             </div>
 
             {canRoles && permsCatalog.length > 0 && (
-              <div className="sm:col-span-2 rounded-xl border border-ink-100 p-3 dark:border-slate-700">
-                <div className="mb-2 flex items-center gap-2 text-xs font-bold text-ink-600 dark:text-slate-300">
-                  <KeyRound className="h-3.5 w-3.5 text-brand-500" /> دسترسی‌های سفارشی (فوق بر نقش)
+              <div className="sm:col-span-2 space-y-3 rounded-xl border border-ink-100 p-3 dark:border-slate-700">
+                <div className="flex items-center gap-2 text-xs font-bold text-ink-600 dark:text-slate-300">
+                  <KeyRound className="h-3.5 w-3.5 text-brand-500" /> دسترسی‌های سفارشی (فوق بر نقش — عمومی و تفکیکی تب‌ها)
                 </div>
-                <div className="grid grid-cols-1 gap-x-4 gap-y-1.5 sm:grid-cols-2 lg:grid-cols-3">
-                  {permsCatalog.map((p) => (
-                    <div key={p.code} className="flex items-center gap-2 text-xs">
-                      <span className="flex-1 text-ink-700 dark:text-slate-300" title={p.code}>{p.label}</span>
-                      <TriSelect value={form.custom[p.code] || 'default'}
-                        onChange={(v) => setForm({ ...form, custom: { ...form.custom, [p.code]: v } })} />
+                <div className="max-h-72 space-y-3 overflow-y-auto pl-1">
+                  {[...generalGroups.map(([g, ps]) => ({ key: g, title: g, perms: ps })), ...tabGroups.map((ps) => ({ key: `tab-${ps[0].tab_id}`, title: `${ps[0].group}${ps[0].factory_name ? ` (${ps[0].factory_name})` : ''}`, perms: ps }))].map((grp) => (
+                    <div key={grp.key} className="rounded-lg border border-ink-100/80 bg-ink-50/30 p-2 dark:border-slate-700/70 dark:bg-slate-800/30">
+                      <div className="mb-1.5 text-[11px] font-extrabold text-brand-700 dark:text-brand-300">
+                        {grp.title}
+                      </div>
+                      <div className="grid grid-cols-1 gap-x-4 gap-y-1.5 sm:grid-cols-2 lg:grid-cols-3">
+                        {grp.perms.map((p) => {
+                          const isRestricted = (restrictedByRole[form.role] || []).includes(p.code)
+                          return (
+                            <div key={p.code} className={`flex items-center gap-2 text-xs ${isRestricted ? 'opacity-50' : ''}`}>
+                              <span className="flex-1 text-ink-700 dark:text-slate-300" title={p.code}>{p.label}</span>
+                              <select
+                                className="input !py-1 text-xs w-24"
+                                disabled={isRestricted}
+                                value={isRestricted ? 'default' : (form.custom[p.code] || 'default')}
+                                onChange={(e) => setForm({ ...form, custom: { ...form.custom, [p.code]: e.target.value as any } })}
+                              >
+                                <option value="default">پیش‌فرض</option>
+                                <option value="granted">مجاز</option>
+                                <option value="denied">ممنوع</option>
+                              </select>
+                            </div>
+                          )
+                        })}
+                      </div>
                     </div>
                   ))}
                 </div>

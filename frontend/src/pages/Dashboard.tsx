@@ -2,8 +2,9 @@ import { useEffect, useMemo, useState, useCallback } from 'react'
 import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend, PieChart, Pie, Cell, AreaChart, Area, Line } from 'recharts'
-import { Gauge, TrendingUp, ArrowLeft, ClipboardList, Layers, Clock, Cpu, AlertTriangle, Wrench, Users, Calendar, ShieldCheck, ArrowUpRight, ArrowDownRight, Sparkles, Factory, Mountain, Eye, LayoutGrid, Workflow, FileBarChart } from 'lucide-react'
+import { Gauge, TrendingUp, ArrowLeft, ClipboardList, Layers, Clock, Cpu, AlertTriangle, Wrench, Users, Calendar, ShieldCheck, ArrowUpRight, ArrowDownRight, Sparkles, Factory, Eye, LayoutGrid, Workflow, FileBarChart } from 'lucide-react'
 import { useFactory } from '../store/FactoryContext'
+import { PLATFORM_TITLE } from '../constants'
 import { getLogsPage } from '../api/logs'
 import { getFactoryTabRecords } from '../api/factoryTabs'
 import type { DeviceLog, FactoryTabBrief } from '../types'
@@ -153,11 +154,12 @@ export default function Dashboard() {
         <div className="relative">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
             <div className="flex items-center gap-4">
-              <div
-                className="flex h-14 w-14 items-center justify-center rounded-2xl shadow-brand-glow text-[#0f1821]"
-                style={{ background: 'linear-gradient(135deg, #f5b452, #efa73f)' }}
-              >
-                <Mountain className="h-7 w-7" />
+              <div className="flex h-14 w-24 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-white px-2 shadow-brand-glow ring-1 ring-[#efa73f]/60">
+                <img
+                  src="/madanco-logo.png"
+                  alt="معدنکو | MADANCO"
+                  className="h-12 w-full scale-125 object-contain"
+                />
               </div>
               <div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -172,7 +174,7 @@ export default function Dashboard() {
                   )}
                 </div>
                 <p className="mt-1 text-xs font-medium text-slate-300">
-                  {selectedFactory.address || 'سامانه یکپارچه پایش تولید و توقفات کارخانه فرآوری'}
+                  {selectedFactory.address || PLATFORM_TITLE}
                 </p>
               </div>
             </div>
@@ -194,7 +196,7 @@ export default function Dashboard() {
           <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4 border-t border-white/10 pt-4">
             <div className="rounded-xl bg-white/5 p-3 ring-1 ring-white/10">
               <div className="text-[10px] font-bold text-slate-400 uppercase">خطوط فعال</div>
-              <div className="mt-1 text-base font-black text-white">{formatNumber(stats.lines)} خط فرآوری</div>
+              <div className="mt-1 text-base font-black text-white">{formatNumber(stats.lines)} خط عملیاتی</div>
               <div className="text-[10px] text-slate-400">{formatNumber(stats.devices)} دستگاه متصل</div>
             </div>
             <div className="rounded-xl bg-white/5 p-3 ring-1 ring-white/10">
@@ -224,7 +226,7 @@ export default function Dashboard() {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Kpi
           icon={<Layers className="h-5 w-5 text-[#0f1821]" />}
-          label="خطوط فرآوری معدن"
+          label="خطوط عملیاتی معدن"
           value={formatNumber(stats.lines)}
           sub={`${formatNumber(stats.devices)} تجهیز · ${formatNumber(stats.contractors)} پیمانکار`}
           accent="bg-[#faf0df] text-[#efa73f]"

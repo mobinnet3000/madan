@@ -192,3 +192,83 @@ body {
     color: #cbd5e1;
   }
 }
+
+/* انیمیشن‌های ویجت لودینگ معدنی (SVG) */
+@keyframes mining-crusher-pulse {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-1.8px); }
+}
+@keyframes mining-belt-track {
+  from { stroke-dashoffset: 0; }
+  to { stroke-dashoffset: 24; }
+}
+@keyframes mining-roller-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(-360deg); }
+}
+@keyframes mining-ore-drop {
+  0% { transform: translateY(-4px); opacity: 0; }
+  35% { opacity: 1; }
+  100% { transform: translateY(10px); opacity: 0; }
+}
+@keyframes mining-ore-ride {
+  0% { transform: translate(158px, 59px) scale(0.85); opacity: 0; }
+  12% { opacity: 1; }
+  85% { opacity: 1; }
+  100% { transform: translate(58px, 42px) scale(1); opacity: 0; }
+}
+@keyframes mining-cart-bob {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(1.2px); }
+}
+@keyframes mining-spark-fade {
+  0%, 100% { opacity: 0.15; transform: scale(0.7); }
+  50% { opacity: 0.95; transform: scale(1.25); }
+}
+@keyframes mining-progress-sweep {
+  0% { transform: translateX(120%); }
+  100% { transform: translateX(-180%); }
+}
+
+.mining-crusher {
+  animation: mining-crusher-pulse 0.7s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.mining-belt-track {
+  animation: mining-belt-track 0.9s linear infinite;
+}
+.mining-roller {
+  animation: mining-roller-spin 1.2s linear infinite;
+}
+.mining-ore-drop {
+  animation: mining-ore-drop 0.95s ease-in infinite;
+}
+.mining-ore-drop-delayed {
+  animation: mining-ore-drop 0.95s ease-in 0.45s infinite;
+}
+.mining-ore-ride-1 {
+  animation: mining-ore-ride 2.1s linear infinite;
+}
+.mining-ore-ride-2 {
+  animation: mining-ore-ride 2.1s linear 0.7s infinite;
+}
+.mining-ore-ride-3 {
+  animation: mining-ore-ride 2.1s linear 1.4s infinite;
+}
+.mining-cart {
+  animation: mining-cart-bob 1.4s ease-in-out infinite;
+}
+.mining-spark-1 {
+  animation: mining-spark-fade 1.2s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.mining-spark-2 {
+  animation: mining-spark-fade 1.2s ease-in-out 0.6s infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.mining-progress-bar {
+  animation: mining-progress-sweep 1.35s ease-in-out infinite;
+}

@@ -1,5 +1,11 @@
 import type { LineType, Role } from './types'
 
+export const BRAND_NAME_FA = 'معدنکو'
+export const BRAND_NAME_EN = 'MADANCO'
+export const COMPANY_FULL_NAME = 'محاسبات، عملیات، داده، ارزیابی نوین'
+export const PLATFORM_TITLE = 'سامانه جامع پایش معدن'
+export const COPYRIGHT_TEXT = `© تمامی حقوق مادی و معنوی برای شرکت «${COMPANY_FULL_NAME}» (${BRAND_NAME_FA}) محفوظ است.`
+
 export const ROLE_LABELS: Record<Role, string> = {
   admin: 'مدیر سیستم',
   manager: 'مدیر کارخانه',
@@ -18,9 +24,21 @@ export function hasPerm(permissions: string[] | undefined, code: string): boolea
   return Array.isArray(permissions) && permissions.includes(code)
 }
 
+export function hasTabPerm(
+  permissions: string[] | undefined,
+  tabId: number | string | undefined,
+  action: string,
+): boolean {
+  if (!Array.isArray(permissions)) return false
+  if (tabId) {
+    return permissions.includes(`tab.${tabId}.${action}`)
+  }
+  return permissions.includes(`factory-tabs.${action}`)
+}
+
 export const LINE_TYPE_LABELS: Record<LineType, string> = {
   crushing: 'خردایش',
-  processing: 'فرآوری',
+  processing: 'عملیات و تولید',
   conveying: 'انتقال / نوار نقاله',
   other: 'سایر',
 }

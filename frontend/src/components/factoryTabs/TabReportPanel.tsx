@@ -1,9 +1,12 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import {
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, Legend,
   LineChart, Line, PieChart, Pie, Cell,
 } from 'recharts'
-import { AlertTriangle, Plus, LayoutDashboard } from 'lucide-react'
+import {
+  AlertTriangle, Plus, LayoutDashboard, ChevronDown, FolderTree,
+  Grid2x2, List, Table as TableIcon,
+} from 'lucide-react'
 import { formatNumber } from '../../utils'
 import type {
   FactoryTabBrief,
@@ -12,6 +15,8 @@ import type {
   ReportWidgetResult,
 } from '../../types'
 import { tabInputLabel } from '../../utils/outputLabels'
+import FilteredListWidget from './FilteredListWidget'
+import FlowsheetWidget from './FlowsheetWidget'
 
 const PALETTE = ['#0f2040', '#ea580c', '#059669', '#7c3aed', '#0284c7', '#dc2626', '#0891b2', '#65a30d']
 const PIE_COLORS = ['#0f2040', '#ea580c', '#059669', '#7c3aed', '#0284c7', '#dc2626', '#0891b2', '#65a30d', '#e11d48', '#a16207']
@@ -20,6 +25,17 @@ const cellVal = (v: unknown): string => {
   if (v === null || v === undefined || v === '') return '—'
   if (typeof v === 'number') return formatNumber(v)
   return String(v)
+}
+
+function colSpanClass(col?: 'full' | 'half' | 'third'): string {
+  if (col === 'half') return 'lg:col-span-6'
+  if (col === 'third') return 'lg:col-span-4'
+  return 'lg:col-span-12'
+}
+
+interface WidgetTreeItem {
+  widget: ReportWidgetResult
+  children: WidgetTreeItem[]
 }
 
 export default function TabReportPanel({
@@ -32,6 +48,45 @@ export default function TabReportPanel({
   onManageWidgets?: () => void
 }) {
   const metrics = useMemo(() => run.metrics, [run])
+  const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({})
+
+  const sectionGroups = useMemo(() => {
+    const idSet = new Set(run.widgets.map((w) => w.id))
+    const childrenByParent = new Map<number, ReportWidgetResult[]>()
+    const roots: ReportWidgetResult[] = []
+
+    for (const w of run.widgets) {
+      const pid = w.layout?.parent_id
+      if (pid && pid !== w.id && idSet.has(pid)) {
+        const list = childrenByParent.get(pid) ?? []
+        list.push(w)
+        childrenByParent.set(pid, list)
+      } else {
+        roots.push(w)
+      }
+    }
+
+    const buildTree = (w: ReportWidgetResult, visited: Set<number>): WidgetTreeItem => {
+      visited.add(w.id)
+      const kids = (childrenByParent.get(w.id) ?? [])
+        .filter((ch) => !visited.has(ch.id))
+        .map((ch) => buildTree(ch, new Set(visited)))
+      return { widget: w, children: kids }
+    }
+
+    const sectionOrder: string[] = []
+    const bySec = new Map<string, WidgetTreeItem[]>()
+    for (const r of roots) {
+      const sec = (r.layout?.section ?? '').trim()
+      if (!bySec.has(sec)) {
+        sectionOrder.push(sec)
+        bySec.set(sec, [])
+      }
+      bySec.get(sec)!.push(buildTree(r, new Set<number>()))
+    }
+    return sectionOrder.map((sec) => ({ section: sec, items: bySec.get(sec) ?? [] }))
+  }, [run.widgets])
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -48,7 +103,7 @@ export default function TabReportPanel({
             type="button"
             onClick={onManageWidgets}
             className="btn-secondary !h-8 !px-3 text-xs font-bold flex items-center gap-1.5 shadow-2xs"
-            title="ویرایش، افزودن یا مرتب‌سازی ویجت‌های این گزارش"
+            title="ویرایش، افزودن، دسته‌بندی یا مرتب‌سازی ویجت‌های این گزارش"
           >
             <LayoutDashboard className="h-3.5 w-3.5 text-brand-600 dark:text-brand-400" />
             <span>ویرایش و تنظیم ویجت‌ها ({run.widgets.length})</span>
@@ -79,9 +134,84 @@ export default function TabReportPanel({
           )}
         </div>
       )}
-      {run.widgets.map((w) => (
-        <WidgetBlock key={w.id} widget={w} tab={tab} />
-      ))}
+
+      {sectionGroups.map((grp) => {
+        const isCollapsed = grp.section ? Boolean(collapsedSections[grp.section]) : false
+        if (!grp.section) {
+          return (
+            <div key="__ungrouped__" className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+              {grp.items.map((node) => (
+                <WidgetTreeNode key={node.widget.id} node={node} tab={tab} />
+              ))}
+            </div>
+          )
+        }
+        return (
+          <div
+            key={grp.section}
+            className="rounded-2xl border border-brand-200/70 bg-brand-50/20 p-3.5 dark:border-brand-900/50 dark:bg-slate-900/40"
+          >
+            <button
+              type="button"
+              onClick={() =>
+                setCollapsedSections((p) => ({ ...p, [grp.section]: !p[grp.section] }))
+              }
+              className="flex w-full items-center justify-between gap-2 pb-2 text-right"
+            >
+              <div className="flex items-center gap-2">
+                <FolderTree className="h-4 w-4 text-brand-600 dark:text-brand-400" />
+                <span className="text-sm font-extrabold text-brand-900 dark:text-brand-200">
+                  {grp.section}
+                </span>
+                <span className="rounded-full bg-brand-100 px-2 py-0.5 text-[10px] font-bold text-brand-700 dark:bg-brand-950/60 dark:text-brand-300">
+                  {grp.items.length} ویجت
+                </span>
+              </div>
+              <ChevronDown
+                className={`h-4 w-4 text-brand-600 transition ${isCollapsed ? '' : 'rotate-180'}`}
+              />
+            </button>
+            {!isCollapsed && (
+              <div className="mt-1 grid grid-cols-1 gap-4 lg:grid-cols-12">
+                {grp.items.map((node) => (
+                  <WidgetTreeNode key={node.widget.id} node={node} tab={tab} />
+                ))}
+              </div>
+            )}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+function WidgetTreeNode({ node, tab }: { node: WidgetTreeItem; tab: FactoryTabBrief | null }) {
+  const { widget, children } = node
+  const [collapsed, setCollapsed] = useState(() => Boolean(widget.layout?.collapsed))
+  const isCollapsible = Boolean(widget.layout?.collapsible)
+
+  return (
+    <div className={`${colSpanClass(widget.layout?.col_span)} space-y-2.5`}>
+      <div className="relative">
+        {isCollapsible && (
+          <button
+            type="button"
+            onClick={() => setCollapsed((c) => !c)}
+            className="mb-1 flex w-full items-center justify-between rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-ink-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+          >
+            <span>{widget.title} {children.length > 0 ? `(${children.length} زیرمجموعه)` : ''}</span>
+            <ChevronDown className={`h-4 w-4 transition ${collapsed ? '' : 'rotate-180'}`} />
+          </button>
+        )}
+        {!collapsed && <WidgetBlock widget={widget} tab={tab} />}
+      </div>
+      {!collapsed && children.length > 0 && (
+        <div className="mr-3 grid grid-cols-1 gap-3 border-r-2 border-brand-300/70 pr-3 dark:border-brand-800/70 lg:grid-cols-12">
+          {children.map((ch) => (
+            <WidgetTreeNode key={ch.widget.id} node={ch} tab={tab} />
+          ))}
+        </div>
+      )}
     </div>
   )
 }
@@ -103,29 +233,236 @@ function WidgetBlock({ widget, tab }: { widget: ReportWidgetResult; tab: Factory
   if (widget.type === 'stat_table') return <StatTableWidget title={widget.title} data={data} tab={tab} />
   if (widget.type === 'group_table') return <GroupTableWidget title={widget.title} data={data} tab={tab} />
   if (widget.type === 'chart') return <ChartWidget title={widget.title} data={data} />
+  if (widget.type === 'filtered_list') return <FilteredListWidget title={widget.title} data={data} />
+  if (widget.type === 'flowsheet') return <FlowsheetWidget title={widget.title} data={data} />
   return null
 }
 
 function KpiWidget({ title, data }: { title: string; data: ReportWidgetData }) {
-  const cards = data.cards ?? []
+  const allCards = data.cards ?? []
+  const visibleCards = useMemo(() => allCards.filter((c) => !c.hidden), [allCards])
+  const defaultMode = data.display?.layout_mode ?? 'grid'
+  const [viewMode, setViewMode] = useState<'grid' | 'stack' | 'table'>(defaultMode)
+  const columns = data.display?.columns ?? 'auto'
+  const tableOrient = data.display?.table_orientation ?? 'rows'
+  const showSubStats = data.display?.show_sub_stats !== false
+  const hasAnySub = showSubStats && visibleCards.some((c) => Object.keys(c.sub ?? {}).length > 0)
+
+  const gridColsCls =
+    columns === 1
+      ? 'grid-cols-1'
+      : columns === 2
+        ? 'grid-cols-1 sm:grid-cols-2'
+        : columns === 3
+          ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
+          : columns === 4
+            ? 'grid-cols-2 lg:grid-cols-4'
+            : columns === 6
+              ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-6'
+              : 'grid-cols-2 lg:grid-cols-4'
+
+  const renderCardValue = (c: (typeof visibleCards)[number]) =>
+    c.value == null || c.value === ''
+      ? '—'
+      : typeof c.value === 'string'
+        ? c.value
+        : formatNumber(c.value)
+
   return (
     <div className="card p-4">
-      <div className="mb-3 text-sm font-bold text-ink-700 dark:text-slate-200">{title}</div>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {cards.map((c, i) => (
-          <div key={i} className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 dark:border-slate-700 dark:bg-slate-800/50">
-            <div className="text-xs text-ink-500 dark:text-slate-400">{c.label}</div>
-            <div className="mt-1 text-xl font-extrabold text-slate-900 dark:text-white">{c.value == null ? '—' : formatNumber(c.value)}</div>
-            {!!Object.keys(c.sub ?? {}).length && (
-              <div className="mt-1.5 flex flex-wrap gap-x-2 gap-y-0.5 text-[11px] text-ink-400 dark:text-slate-500">
-                {Object.entries(c.sub).map(([k, v]) => (
-                  <span key={k}>{k}: <span className="font-semibold text-ink-600 dark:text-slate-300">{v == null ? '—' : formatNumber(v)}</span></span>
-                ))}
-              </div>
-            )}
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="text-sm font-bold text-ink-700 dark:text-slate-200">{title}</div>
+        {visibleCards.length > 1 && (
+          <div className="flex items-center gap-0.5 rounded-lg border border-slate-200 bg-slate-50 p-0.5 dark:border-slate-700 dark:bg-slate-800">
+            <button
+              type="button"
+              onClick={() => setViewMode('grid')}
+              className={`rounded-md p-1 transition ${viewMode === 'grid' ? 'bg-white text-brand-600 shadow-2xs dark:bg-slate-900' : 'text-ink-400 hover:text-ink-700'}`}
+              title="نمایش کنار هم (شبکه‌ای)"
+            >
+              <Grid2x2 className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('stack')}
+              className={`rounded-md p-1 transition ${viewMode === 'stack' ? 'bg-white text-brand-600 shadow-2xs dark:bg-slate-900' : 'text-ink-400 hover:text-ink-700'}`}
+              title="نمایش زیر هم (لیستی)"
+            >
+              <List className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('table')}
+              className={`rounded-md p-1 transition ${viewMode === 'table' ? 'bg-white text-brand-600 shadow-2xs dark:bg-slate-900' : 'text-ink-400 hover:text-ink-700'}`}
+              title="نمایش در قالب جدول"
+            >
+              <TableIcon className="h-3.5 w-3.5" />
+            </button>
           </div>
-        ))}
+        )}
       </div>
+
+      {visibleCards.length === 0 ? (
+        <div className="text-xs text-ink-400">کارت شاخص فعالی برای نمایش وجود ندارد.</div>
+      ) : viewMode === 'table' ? (
+        tableOrient === 'columns' ? (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-y border-ink-100 bg-ink-50/60 text-right text-xs text-ink-500 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-400">
+                  {visibleCards.map((c, i) => (
+                    <th key={c.key || i} className="px-3 py-2 font-semibold">
+                      <div>{c.label}</div>
+                      {c.unit && <div className="text-[10px] font-normal text-ink-400">({c.unit})</div>}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  {visibleCards.map((c, i) => (
+                    <td key={c.key || i} className="px-3 py-2.5 font-extrabold text-slate-900 dark:text-white">
+                      {renderCardValue(c)}
+                      {c.error && <div className="mt-0.5 text-[10px] font-normal text-rose-600">{c.error}</div>}
+                    </td>
+                  ))}
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-y border-ink-100 bg-ink-50/60 text-right text-xs text-ink-500 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-400">
+                  <th className="px-3 py-2 font-semibold">#</th>
+                  <th className="px-3 py-2 font-semibold">شاخص</th>
+                  <th className="px-3 py-2 font-semibold">مقدار</th>
+                  {hasAnySub && <th className="px-3 py-2 font-semibold">آمار تکمیلی</th>}
+                  <th className="px-3 py-2 font-semibold">تعداد ردیف مبنا</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-ink-100 dark:divide-slate-700">
+                {visibleCards.map((c, i) => (
+                  <tr key={c.key || i} className="transition hover:bg-ink-50/50 dark:hover:bg-slate-800/50">
+                    <td className="px-3 py-2 text-xs text-ink-400">{formatNumber(i + 1)}</td>
+                    <td className="px-3 py-2 font-medium text-ink-800 dark:text-slate-100">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span>{c.label}</span>
+                        {c.filtered && (
+                          <span className="rounded-full bg-brand-50 px-1.5 py-0.5 text-[10px] font-bold text-brand-700 dark:bg-brand-950/40 dark:text-brand-300">
+                            فیلترشده
+                          </span>
+                        )}
+                      </div>
+                      {c.error && <div className="mt-0.5 text-[11px] text-rose-600">{c.error}</div>}
+                    </td>
+                    <td className="px-3 py-2 font-extrabold text-slate-900 dark:text-white">
+                      {renderCardValue(c)}
+                      {c.unit && c.value != null && c.value !== '' && (
+                        <span className="mr-1 text-xs font-semibold text-ink-500 dark:text-slate-400">{c.unit}</span>
+                      )}
+                    </td>
+                    {hasAnySub && (
+                      <td className="px-3 py-2 text-xs text-ink-500 dark:text-slate-400">
+                        {Object.keys(c.sub ?? {}).length
+                          ? Object.entries(c.sub)
+                              .map(([k, v]) => `${statLabel(k)}: ${v == null ? '—' : formatNumber(v)}`)
+                              .join(' · ')
+                          : '—'}
+                      </td>
+                    )}
+                    <td className="px-3 py-2 text-xs text-ink-500 dark:text-slate-400">
+                      {formatNumber(c.matched_count ?? 0)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )
+      ) : viewMode === 'stack' ? (
+        <div className="space-y-2">
+          {visibleCards.map((c, i) => (
+            <div
+              key={c.key || i}
+              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 dark:border-slate-700 dark:bg-slate-800/50"
+            >
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-bold text-ink-800 dark:text-slate-100">{c.label}</span>
+                  {c.filtered && (
+                    <span className="rounded-full bg-brand-50 px-1.5 py-0.5 text-[10px] font-bold text-brand-700 ring-1 ring-brand-200 dark:bg-brand-950/40 dark:text-brand-300">
+                      {formatNumber(c.matched_count ?? 0)} ردیف
+                    </span>
+                  )}
+                </div>
+                {showSubStats && !!Object.keys(c.sub ?? {}).length && (
+                  <div className="mt-0.5 flex flex-wrap gap-x-3 text-[11px] text-ink-400 dark:text-slate-400">
+                    {Object.entries(c.sub).map(([k, v]) => (
+                      <span key={k}>
+                        {statLabel(k)}: <span className="font-semibold text-ink-600 dark:text-slate-300">{v == null ? '—' : formatNumber(v)}</span>
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {c.error && (
+                  <div className="mt-1 rounded bg-rose-50 px-2 py-0.5 text-[11px] text-rose-700 dark:bg-rose-950/40 dark:text-rose-300">
+                    {c.error}
+                  </div>
+                )}
+              </div>
+              <div className="flex items-baseline gap-1.5">
+                <span className="text-xl font-extrabold text-slate-900 dark:text-white">{renderCardValue(c)}</span>
+                {c.unit && c.value != null && c.value !== '' && (
+                  <span className="text-xs font-bold text-ink-500 dark:text-slate-400">{c.unit}</span>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className={`grid gap-3 ${gridColsCls}`}>
+          {visibleCards.map((c, i) => (
+            <div
+              key={c.key || i}
+              className={`rounded-xl border border-slate-200 bg-slate-50/60 p-3 dark:border-slate-700 dark:bg-slate-800/50 ${
+                c.col_span === 2 ? 'col-span-2' : ''
+              }`}
+            >
+              <div className="flex items-start justify-between gap-1.5">
+                <div className="text-xs text-ink-500 dark:text-slate-400">{c.label}</div>
+                {c.filtered && (
+                  <span
+                    className="shrink-0 rounded-full bg-brand-50 px-1.5 py-0.5 text-[10px] font-bold text-brand-700 ring-1 ring-brand-200 dark:bg-brand-950/40 dark:text-brand-300 dark:ring-brand-800/60"
+                    title="این شاخص فقط روی ردیف‌های مطابق با فیلتر شرطی محاسبه شده است"
+                  >
+                    {formatNumber(c.matched_count ?? 0)} ردیف فیلترشده
+                  </span>
+                )}
+              </div>
+              <div className="mt-1 flex items-baseline gap-1.5">
+                <div className="text-xl font-extrabold text-slate-900 dark:text-white">{renderCardValue(c)}</div>
+                {c.unit && c.value != null && c.value !== '' && (
+                  <span className="text-xs font-bold text-ink-500 dark:text-slate-400">{c.unit}</span>
+                )}
+              </div>
+              {c.error && (
+                <div className="mt-1.5 rounded-lg bg-rose-50 px-2 py-1 text-[11px] font-medium text-rose-700 dark:bg-rose-950/40 dark:text-rose-300">
+                  {c.error}
+                </div>
+              )}
+              {showSubStats && !!Object.keys(c.sub ?? {}).length && (
+                <div className="mt-1.5 flex flex-wrap gap-x-2 gap-y-0.5 text-[11px] text-ink-400 dark:text-slate-500">
+                  {Object.entries(c.sub).map(([k, v]) => (
+                    <span key={k}>{statLabel(k)}: <span className="font-semibold text-ink-600 dark:text-slate-300">{v == null ? '—' : formatNumber(v)}</span></span>
+                  ))}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   )
 }

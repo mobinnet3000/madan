@@ -33,5 +33,5 @@ export function presetBounds(key: string): [string, string] {
 }
 export type SortKey = 'date' | 'downtime' | 'runtime' | 'line' | 'efficiency'
 export type SortDir = 'asc' | 'desc'
-export interface ReportFilters { date_from: string; date_to: string; line?: string; shift?: string; device?: string; failure_cause?: string; search: string; sortKey: SortKey; sortDir: SortDir }
-export function defaultFilters(): ReportFilters { return { date_from: '', date_to: '', search: '', sortKey: 'date', sortDir: 'desc' } }
+export interface ReportFilters { date_from: string; date_to: string; line?: string; shift?: string; device?: string; failure_cause?: string; search: string; search_field?: string; sortKey: SortKey; sortDir: SortDir }
+export function defaultFilters(): ReportFilters { return { date_from: '', date_to: '', search: '', search_field: 'all', sortKey: 'date', sortDir: 'desc' } }

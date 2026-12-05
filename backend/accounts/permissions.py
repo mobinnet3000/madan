@@ -1,13 +1,15 @@
 """
-ط³غŒط³طھظ… ط¯ط³طھط±ط³غŒ ظ…ط¨طھظ†غŒ ط¨ط± ظ†ظ‚ط´ (RBAC).
+سیستم دسترسی مبتنی بر نقش (RBAC) — شامل دسترسی‌های کلی و دسترسی‌های تفکیکی به ازای هر تب کارخانه.
 
-- `PERMISSIONS`: ع©ط§طھط§ظ„ظˆع¯ ط¯ط³طھط±ط³غŒâ€Œظ‡ط§غŒ ط¨ط±ظ†ط§ظ…ظ‡ (ع©ط¯ + ط¨ط±ع†ط³ط¨ + ع¯ط±ظˆظ‡).
-- `permissions_for_role`: ط¯ط³طھط±ط³غŒâ€Œظ‡ط§غŒ ظ¾غŒط´â€Œظپط±ط¶ ظ‡ط± ظ†ظ‚ط´.
-- ط¬ط¯ظˆظ„ `RolePermissionConfig` ط§ط¬ط§ط²ظ‡ ظ…غŒâ€Œط¯ظ‡ط¯ ظ…ط§طھط±غŒط³ آ«ظ†ظ‚ط´ أ— ط¯ط³طھط±ط³غŒآ» ط¨ظ‡â€Œطµظˆط±طھ ط³ظپط§ط±ط´غŒ طھط¹ط±غŒظپ ط´ظˆط¯.
-- ط¯ط³طھط±ط³غŒ ظ…ط¤ط«ط± ظ‡ط± ع©ط§ط±ط¨ط± = ظ¾غŒط´â€Œظپط±ط¶/ظ¾غŒع©ط±ط¨ظ†ط¯غŒ ظ†ظ‚ط´ + ط¯ط³طھط±ط³غŒâ€Œظ‡ط§غŒ ط§ظپط²ظˆط¯ظ‡â€Œط´ط¯ظ‡ âˆ’ ط¯ط³طھط±ط³غŒâ€Œظ‡ط§غŒ ظ…ظ…ظ†ظˆط¹â€Œط´ط¯ظ‡ (ط¯ط± ظ¾ط±ظˆظپط§غŒظ„ ع©ط§ط±ط¨ط±).
+- `PERMISSIONS_CATALOG`: کاتالوگ دسترسی‌های پایه برنامه (کد + برچسب + گروه).
+- `permissions_catalog()`: کاتالوگ کامل شامل بخش مجزای هر تب ایجادشده (`tab.<id>.<action>`).
+- `permissions_for_role`: دسترسی‌های پیش‌فرض هر نقش.
+- جدول `RolePermissionConfig` اجازه می‌دهد ماتریس «نقش × دسترسی» (هم کلی و هم برای هر تب) سفارشی شود.
+- دسترسی مؤثر هر کاربر = پیکربندی نقش + دسترسی‌های افزوده‌شده − دسترسی‌های ممنوع‌شده (در پروفایل کاربر).
 """
 
 import functools
+import re
 from django.http import JsonResponse
 from rest_framework import permissions
 
@@ -17,15 +19,16 @@ ROLE_OPERATOR = "operator"
 ROLE_VIEWER = "viewer"
 
 ROLE_CHOICES = [
-    (ROLE_ADMIN, "ظ…ط¯غŒط± ط³غŒط³طھظ… (ط§ط¯ظ…غŒظ†)"),
-    (ROLE_MANAGER, "ظ…ط¯غŒط± ع©ط§ط±ط®ط§ظ†ظ‡"),
-    (ROLE_OPERATOR, "ط§ظ¾ط±ط§طھظˆط±"),
-    (ROLE_VIEWER, "ط¨غŒظ†ظ†ط¯ظ‡ (ظپظ‚ط· ظ…ط´ط§ظ‡ط¯ظ‡)"),
+    (ROLE_ADMIN, "مدیر سیستم (ادمین)"),
+    (ROLE_MANAGER, "مدیر کارخانه"),
+    (ROLE_OPERATOR, "اپراتور"),
+    (ROLE_VIEWER, "بیننده (فقط مشاهده)"),
 ]
 
 ALL_PERMISSIONS = [
     "dashboard.view",
     "factory.view",
+    "contractor.manage",
     "lines.view",
     "lines.manage",
     "devices.view",
@@ -34,12 +37,18 @@ ALL_PERMISSIONS = [
     "logs.create",
     "logs.edit",
     "logs.delete",
-    "contractor.manage",
+    "logs.bulk",
+    "logs.reports",
+    "logs.view_settings",
     "factory-tabs.view",
     "factory-tabs.create",
     "factory-tabs.edit",
     "factory-tabs.delete",
+    "factory-tabs.bulk",
+    "factory-tabs.reports",
+    "factory-tabs.view_settings",
     "factory-tabs.manage",
+    "factory-tabs.widgets",
     "reports.view",
     "reports.export",
     "activity.view",
@@ -52,56 +61,168 @@ ALL_PERMISSIONS = [
 ]
 ALL_SET = frozenset(ALL_PERMISSIONS)
 
+# دسترسی‌های تفکیکی به ازای هر تب کارخانه: tab.<tab_id>.<action>
+TAB_PERMISSION_ACTIONS = [
+    ("view", "مشاهده تب و رکوردها"),
+    ("create", "ثبت رکورد جدید"),
+    ("edit", "ویرایش رکوردها"),
+    ("delete", "حذف رکوردها"),
+    ("bulk", "ثبت گروهی و ورود اکسل"),
+    ("reports", "مشاهده گزارش‌ها و ویجت‌ها"),
+    ("view_settings", "تنظیمات نمایش، صفحه‌بندی و تجمیع روزانه"),
+    ("manage", "تنظیمات تب و فرمول‌ها"),
+    ("widgets", "طراحی و ویرایش گزارش‌ساز و ویجت‌ها"),
+]
+RESTRICTED_TAB_ACTIONS = frozenset({"view_settings", "manage", "widgets"})
+_TAB_PERM_RE = re.compile(r"^tab\.(\d+)\.([a-z_]+)$")
+
+# دسترسی‌های مدیریتی/تنظیمات که برای اپراتور و بیننده غیرفعال و قفل می‌مانند
+# (فقط برای ادمین و به‌صورت قابل‌انتخاب برای مدیر کارخانه)
+RESTRICTED_FROM_LOW_ROLES = frozenset({
+    "contractor.manage",
+    "lines.manage",
+    "devices.manage",
+    "logs.view_settings",
+    "factory-tabs.view_settings",
+    "factory-tabs.widgets",
+    "factory-tabs.manage",
+    "activity.view",
+    "users.view",
+    "users.manage",
+    "roles.view",
+    "roles.manage",
+    "settings.view",
+    "settings.manage",
+})
+
 PERMISSIONS_CATALOG = [
-    {"code": "dashboard.view", "label": "ظ…ط´ط§ظ‡ط¯ظ‡ ط¯ط§ط´ط¨ظˆط±ط¯", "group": "ط¯ط§ط´ط¨ظˆط±ط¯"},
-    {"code": "factory.view", "label": "ظ…ط´ط§ظ‡ط¯ظ‡ ع©ط§ط±ط®ط§ظ†ظ‡ ظˆ ط´غŒظپطھâ€Œظ‡ط§", "group": "ع©ط§ط±ط®ط§ظ†ظ‡"},
-    {"code": "lines.view", "label": "ظ…ط´ط§ظ‡ط¯ظ‡ ط®ط·ظˆط· طھظˆظ„غŒط¯", "group": "ط®ط·ظˆط· طھظˆظ„غŒط¯"},
+    {"code": "dashboard.view", "label": "مشاهده داشبورد", "group": "داشبورد"},
+    {"code": "factory.view", "label": "مشاهده کارخانه و شیفت‌ها", "group": "کارخانه"},
+    {"code": "contractor.manage", "label": "مدیریت پیمانکاران", "group": "کارخانه"},
+    {"code": "lines.view", "label": "مشاهده خطوط تولید", "group": "خطوط تولید"},
     {
         "code": "lines.manage",
-        "label": "ظ…ط¯غŒط±غŒطھ ط®ط·ظˆط· (ظˆغŒط±ط§غŒط´ ظˆغŒعکع¯غŒâ€Œظ‡ط§)",
-        "group": "ط®ط·ظˆط· طھظˆظ„غŒط¯",
+        "label": "مدیریت خطوط (ویرایش و ویژگی‌ها)",
+        "group": "خطوط تولید",
     },
-    {"code": "devices.view", "label": "ظ…ط´ط§ظ‡ط¯ظ‡ ط¯ط³طھع¯ط§ظ‡â€Œظ‡ط§", "group": "ط¯ط³طھع¯ط§ظ‡â€Œظ‡ط§"},
+    {"code": "devices.view", "label": "مشاهده دستگاه‌ها", "group": "دستگاه‌ها"},
     {
         "code": "devices.manage",
-        "label": "ظ…ط¯غŒط±غŒطھ ط¯ط³طھع¯ط§ظ‡â€Œظ‡ط§ (ظˆغŒط±ط§غŒط´ ظˆغŒعکع¯غŒâ€Œظ‡ط§)",
-        "group": "ط¯ط³طھع¯ط§ظ‡â€Œظ‡ط§",
+        "label": "مدیریت دستگاه‌ها (ویرایش و ویژگی‌ها)",
+        "group": "دستگاه‌ها",
     },
-    {"code": "logs.view", "label": "ظ…ط´ط§ظ‡ط¯ظ‡ طھظˆظ‚ظپط§طھ ط®ط· طھظˆظ„غŒط¯", "group": "طھظˆظ‚ظپط§طھ ط®ط· طھظˆظ„غŒط¯"},
-    {"code": "logs.create", "label": "ط«ط¨طھ طھظˆظ‚ظپ ط®ط· طھظˆظ„غŒط¯", "group": "طھظˆظ‚ظپط§طھ ط®ط· طھظˆظ„غŒط¯"},
-    {"code": "logs.edit", "label": "ظˆغŒط±ط§غŒط´ طھظˆظ‚ظپ ط®ط· طھظˆظ„غŒط¯", "group": "طھظˆظ‚ظپط§طھ ط®ط· طھظˆظ„غŒط¯"},
-    {"code": "logs.delete", "label": "ط­ط°ظپ طھظˆظ‚ظپ ط®ط· طھظˆظ„غŒط¯", "group": "طھظˆظ‚ظپط§طھ ط®ط· طھظˆظ„غŒط¯"},    {"code": "contractor.manage", "label": "ظ…ط¯غŒط±غŒطھ ظ¾غŒظ…ط§ظ†ع©ط§ط±ط§ظ†", "group": "ع©ط§ط±ط®ط§ظ†ظ‡"},    {"code": "factory-tabs.view", "label": "ظ…ط´ط§ظ‡ط¯ظ‡ طھط¨â€Œظ‡ط§غŒ ع©ط§ط±ط®ط§ظ†ظ‡", "group": "طھط¨â€Œظ‡ط§غŒ ع©ط§ط±ط®ط§ظ†ظ‡"},
-    {"code": "factory-tabs.create", "label": "ط«ط¨طھ ط±ع©ظˆط±ط¯ طھط¨ ع©ط§ط±ط®ط§ظ†ظ‡", "group": "طھط¨â€Œظ‡ط§غŒ ع©ط§ط±ط®ط§ظ†ظ‡"},
-    {"code": "factory-tabs.edit", "label": "ظˆغŒط±ط§غŒط´ ط±ع©ظˆط±ط¯ طھط¨ ع©ط§ط±ط®ط§ظ†ظ‡", "group": "طھط¨â€Œظ‡ط§غŒ ع©ط§ط±ط®ط§ظ†ظ‡"},
-    {"code": "factory-tabs.delete", "label": "ط­ط°ظپ ط±ع©ظˆط±ط¯ طھط¨ ع©ط§ط±ط®ط§ظ†ظ‡", "group": "طھط¨â€Œظ‡ط§غŒ ع©ط§ط±ط®ط§ظ†ظ‡"},
-    {"code": "factory-tabs.manage", "label": "ظ…ط¯غŒط±غŒطھ طھط¨â€Œظ‡ط§غŒ ع©ط§ط±ط®ط§ظ†ظ‡ (ط³ط§ط®طھ طھط¨/ظˆط±ظˆط¯غŒ/ط®ط±ظˆط¬غŒ)", "group": "طھط¨â€Œظ‡ط§غŒ ع©ط§ط±ط®ط§ظ†ظ‡"},
+    {"code": "logs.view", "label": "مشاهده توقفات خط تولید", "group": "توقفات خط تولید"},
+    {"code": "logs.create", "label": "ثبت توقف خط تولید", "group": "توقفات خط تولید"},
+    {"code": "logs.edit", "label": "ویرایش توقف خط تولید", "group": "توقفات خط تولید"},
+    {"code": "logs.delete", "label": "حذف توقف خط تولید", "group": "توقفات خط تولید"},
+    {"code": "logs.bulk", "label": "ثبت گروهی توقفات خط تولید", "group": "توقفات خط تولید"},
+    {"code": "logs.reports", "label": "مشاهده گزارش‌ها و ویجت‌های توقفات", "group": "توقفات خط تولید"},
+    {"code": "logs.view_settings", "label": "تنظیمات نمایش و ستون‌های توقفات", "group": "توقفات خط تولید"},
+    {"code": "factory-tabs.view", "label": "پیش‌فرض کلی: مشاهده تب‌ها", "group": "پیش‌فرض کلی تب‌های کارخانه"},
+    {"code": "factory-tabs.create", "label": "پیش‌فرض کلی: ثبت رکورد", "group": "پیش‌فرض کلی تب‌های کارخانه"},
+    {"code": "factory-tabs.edit", "label": "پیش‌فرض کلی: ویرایش رکورد", "group": "پیش‌فرض کلی تب‌های کارخانه"},
+    {"code": "factory-tabs.delete", "label": "پیش‌فرض کلی: حذف رکورد", "group": "پیش‌فرض کلی تب‌های کارخانه"},
+    {"code": "factory-tabs.bulk", "label": "پیش‌فرض کلی: ثبت گروهی و اکسل", "group": "پیش‌فرض کلی تب‌های کارخانه"},
+    {"code": "factory-tabs.reports", "label": "پیش‌فرض کلی: مشاهده گزارش‌ها", "group": "پیش‌فرض کلی تب‌های کارخانه"},
+    {"code": "factory-tabs.view_settings", "label": "پیش‌فرض کلی: تنظیمات نمایش", "group": "پیش‌فرض کلی تب‌های کارخانه"},
+    {"code": "factory-tabs.manage", "label": "پیش‌فرض کلی: ساخت تب و تنظیمات/فرمول‌ها", "group": "پیش‌فرض کلی تب‌های کارخانه"},
+    {
+        "code": "factory-tabs.widgets",
+        "label": "طراحی و ویرایش گزارش‌ساز و ویجت‌ها (پیش‌فرض تب‌ها و توقفات)",
+        "group": "گزارش‌ها",
+    },
     {
         "code": "reports.view",
-        "label": "ظ…ط´ط§ظ‡ط¯ظ‡ ع¯ط²ط§ط±ط´â€Œظ‡ط§ ظˆ ط®ط±ظˆط¬غŒ",
-        "group": "ع¯ط²ط§ط±ط´â€Œظ‡ط§",
+        "label": "مشاهده گزارش‌ها و تحلیل‌ها",
+        "group": "گزارش‌ها",
     },
-    {"code": "reports.export", "label": "ط®ط±ظˆط¬غŒ ع¯ط²ط§ط±ط´â€Œظ‡ط§ (PDF/Excel/CSV)", "group": "ع¯ط²ط§ط±ط´â€Œظ‡ط§"},
-    {"code": "activity.view", "label": "ظ…ط´ط§ظ‡ط¯ظ‡ ظ„ط§ع¯ ظپط¹ط§ظ„غŒطھâ€Œظ‡ط§", "group": "ظ…ط¯غŒط±غŒطھ"},
-    {"code": "users.view", "label": "ظ…ط´ط§ظ‡ط¯ظ‡ ع©ط§ط±ط¨ط±ط§ظ†", "group": "ظ…ط¯غŒط±غŒطھ"},
+    {"code": "reports.export", "label": "خروجی گزارش‌ها (PDF / Excel / CSV / JSON)", "group": "گزارش‌ها"},
+    {"code": "activity.view", "label": "مشاهده لاگ فعالیت‌ها", "group": "مدیریت"},
+    {"code": "users.view", "label": "مشاهده کاربران", "group": "مدیریت"},
     {
         "code": "users.manage",
-        "label": "ظ…ط¯غŒط±غŒطھ ع©ط§ط±ط¨ط±ط§ظ† (ط§غŒط¬ط§ط¯/ظˆغŒط±ط§غŒط´/ط­ط°ظپ)",
-        "group": "ظ…ط¯غŒط±غŒطھ",
+        "label": "مدیریت کاربران (ایجاد/ویرایش/حذف)",
+        "group": "مدیریت",
     },
-    {"code": "roles.view", "label": "ظ…ط´ط§ظ‡ط¯ظ‡ ظ†ظ‚ط´â€Œظ‡ط§ ظˆ ط¯ط³طھط±ط³غŒâ€Œظ‡ط§", "group": "ظ…ط¯غŒط±غŒطھ"},
-    {"code": "roles.manage", "label": "طھط¹ط±غŒظپ ط¯ط³طھط±ط³غŒâ€Œظ‡ط§غŒ ظ†ظ‚ط´â€Œظ‡ط§", "group": "ظ…ط¯غŒط±غŒطھ"},
-    {"code": "settings.view", "label": "ظ…ط´ط§ظ‡ط¯ظ‡ طھظ†ط¸غŒظ…ط§طھ ع©ط§ط±ط®ط§ظ†ظ‡ ظˆ ط®ط·", "group": "طھظ†ط¸غŒظ…ط§طھ"},
-    {"code": "settings.manage", "label": "ظ…ط¯غŒط±غŒطھ طھظ†ط¸غŒظ…ط§طھ ع©ط§ط±ط®ط§ظ†ظ‡ ظˆ ط®ط·", "group": "طھظ†ط¸غŒظ…ط§طھ"},
+    {"code": "roles.view", "label": "مشاهده نقش‌ها و دسترسی‌ها", "group": "مدیریت"},
+    {"code": "roles.manage", "label": "تعریف دسترسی‌های نقش‌ها", "group": "مدیریت"},
+    {"code": "settings.view", "label": "مشاهده تنظیمات کارخانه، خط و علل خرابی", "group": "تنظیمات"},
+    {"code": "settings.manage", "label": "مدیریت تنظیمات کارخانه، خط و علل خرابی", "group": "تنظیمات"},
 ]
 
+
+def tab_permission_code(tab_id, action):
+    return f"tab.{int(tab_id)}.{action}"
+
+
+def parse_tab_permission_code(code):
+    m = _TAB_PERM_RE.match(str(code or ""))
+    if not m:
+        return None
+    return int(m.group(1)), m.group(2)
+
+
+def _is_restricted_perm(code):
+    if code in RESTRICTED_FROM_LOW_ROLES:
+        return True
+    parsed = parse_tab_permission_code(code)
+    return bool(parsed and parsed[1] in RESTRICTED_TAB_ACTIONS)
+
+
+def _active_factory_tabs():
+    from machines.models import FactoryTab
+
+    return list(
+        FactoryTab.objects.select_related("factory")
+        .filter(is_active=True)
+        .order_by("factory_id", "order", "id")
+    )
+
+
+def all_permission_codes():
+    codes = list(ALL_PERMISSIONS)
+    for t in _active_factory_tabs():
+        for act, _ in TAB_PERMISSION_ACTIONS:
+            codes.append(tab_permission_code(t.id, act))
+    return codes
+
+
+def restricted_codes_for_low_roles():
+    restricted = set(RESTRICTED_FROM_LOW_ROLES)
+    for t in _active_factory_tabs():
+        for act in RESTRICTED_TAB_ACTIONS:
+            restricted.add(tab_permission_code(t.id, act))
+    return restricted
+
+
+def permissions_catalog():
+    """کاتالوگ کامل دسترسی‌ها شامل بخش اختصاصی هر تب کارخانه."""
+    items = list(PERMISSIONS_CATALOG)
+    for t in _active_factory_tabs():
+        grp = f"تب: {t.name}"
+        fac_name = t.factory.name if t.factory_id else ""
+        for act, act_label in TAB_PERMISSION_ACTIONS:
+            items.append({
+                "code": tab_permission_code(t.id, act),
+                "label": act_label,
+                "group": grp,
+                "tab_id": t.id,
+                "tab_name": t.name,
+                "factory_id": t.factory_id,
+                "factory_name": fac_name,
+            })
+    return items
+
+
 def permissions_for_role(role):
-    """ظ¾غŒط´â€Œظپط±ط¶ ط¯ط³طھط±ط³غŒâ€Œظ‡ط§غŒ غŒع© ظ†ظ‚ط´."""
+    """پیش‌فرض دسترسی‌های پایه یک نقش."""
     if role == ROLE_ADMIN:
         return ALL_SET
     if role == ROLE_MANAGER:
         return {
             "dashboard.view",
             "factory.view",
+            "contractor.manage",
             "lines.view",
             "lines.manage",
             "devices.view",
@@ -110,19 +231,19 @@ def permissions_for_role(role):
             "logs.create",
             "logs.edit",
             "logs.delete",
-                                                    "contractor.manage",
-                                                                                    "factory-tabs.view",
+            "logs.bulk",
+            "logs.reports",
+            "factory-tabs.view",
             "factory-tabs.create",
             "factory-tabs.edit",
             "factory-tabs.delete",
-            "factory-tabs.manage",
+            "factory-tabs.bulk",
+            "factory-tabs.reports",
             "reports.view",
             "reports.export",
             "activity.view",
             "users.view",
             "users.manage",
-            "settings.view",
-            "settings.manage",
         }
     if role == ROLE_OPERATOR:
         return {
@@ -132,9 +253,13 @@ def permissions_for_role(role):
             "devices.view",
             "logs.view",
             "logs.create",
-                                            "factory-tabs.view",
+            "logs.bulk",
+            "logs.reports",
+            "factory-tabs.view",
             "factory-tabs.create",
-                            "reports.view",
+            "factory-tabs.bulk",
+            "factory-tabs.reports",
+            "reports.view",
             "reports.export",
         }
     if role == ROLE_VIEWER:
@@ -144,74 +269,224 @@ def permissions_for_role(role):
             "lines.view",
             "devices.view",
             "logs.view",
-                            "factory-tabs.view",
-                    "reports.view",
+            "logs.reports",
+            "factory-tabs.view",
+            "factory-tabs.reports",
+            "reports.view",
         }
     return set()
 
+
+def _sanitize_role_enabled(role, perms_iterable, valid_codes=None):
+    valid = valid_codes if valid_codes is not None else set(all_permission_codes())
+    perms = set(perms_iterable) & valid
+    if role in (ROLE_OPERATOR, ROLE_VIEWER):
+        perms = {p for p in perms if not _is_restricted_perm(p)}
+    return perms
+
+
+def _resolve_role_effective_set(role, defaults, config_map, tab_ids):
+    if role == ROLE_ADMIN:
+        res = set(ALL_PERMISSIONS)
+        for tid in tab_ids:
+            for act, _ in TAB_PERMISSION_ACTIONS:
+                res.add(tab_permission_code(tid, act))
+        return res
+
+    enabled = set()
+    for p in ALL_PERMISSIONS:
+        if config_map.get(p, p in defaults):
+            enabled.add(p)
+
+    for tid in tab_ids:
+        for act, _ in TAB_PERMISSION_ACTIONS:
+            code = tab_permission_code(tid, act)
+            if code in config_map:
+                val = config_map[code]
+            else:
+                val = f"factory-tabs.{act}" in enabled
+            if val and not (role in (ROLE_OPERATOR, ROLE_VIEWER) and act in RESTRICTED_TAB_ACTIONS):
+                enabled.add(code)
+
+    if role in (ROLE_OPERATOR, ROLE_VIEWER):
+        enabled = {p for p in enabled if not _is_restricted_perm(p)}
+    return enabled
+
+
 def effective_role_permissions(role):
-    """ط¯ط³طھط±ط³غŒâ€Œظ‡ط§غŒ ظ†ظ‚ط´ ط¨ط§ ط§ط¹ظ…ط§ظ„ ظ…ط§طھط±غŒط³ ط³ظپط§ط±ط´غŒ (ط§ع¯ط± ط¨ط±ط§غŒ ط§غŒظ† ظ†ظ‚ط´ ط°ط®غŒط±ظ‡ ط´ط¯ظ‡ ط¨ط§ط´ط¯)."""
+    """دسترسی‌های نقش با اعمال ماتریس سفارشی و وراثت هر تب."""
+    tab_ids = [t.id for t in _active_factory_tabs()]
+    if role == ROLE_ADMIN:
+        return _resolve_role_effective_set(role, ALL_SET, {}, tab_ids)
+
     from .models import RolePermissionConfig
 
-    rows = list(RolePermissionConfig.objects.filter(role=role))
-    if not rows:
-        return permissions_for_role(role)
-    return {row.permission for row in rows if row.enabled}
+    defaults = permissions_for_role(role)
+    config = {
+        row.permission: row.enabled
+        for row in RolePermissionConfig.objects.filter(role=role)
+    }
+    return _resolve_role_effective_set(role, defaults, config, tab_ids)
+
 
 def role_permission_matrix():
-    """ظ…ط§طھط±غŒط³ ع©ط§ظ…ظ„ ظ†ظ‚ط´أ—ط¯ط³طھط±ط³غŒ (ظ…ظ‚ط§ط¯غŒط± ظ…ط¤ط«ط± ظپط¹ظ„غŒ)."""
+    """ماتریس کامل نقش × دسترسی (شامل کلی و به ازای هر تب)."""
     from .models import RolePermissionConfig
 
-    config = {
-        (c.role, c.permission): c.enabled for c in RolePermissionConfig.objects.all()
-    }
+    tabs = _active_factory_tabs()
+    tab_ids = [t.id for t in tabs]
+    all_codes = list(ALL_PERMISSIONS) + [
+        tab_permission_code(tid, act)
+        for tid in tab_ids
+        for act, _ in TAB_PERMISSION_ACTIONS
+    ]
+    all_rows = list(RolePermissionConfig.objects.all())
+    by_role = {}
+    for c in all_rows:
+        by_role.setdefault(c.role, {})[c.permission] = c.enabled
+
     matrix = {}
     for role, _ in ROLE_CHOICES:
-        defaults = permissions_for_role(role)
-        matrix[role] = {
-            p: config.get((role, p), p in defaults) for p in ALL_PERMISSIONS
-        }
+        eff = _resolve_role_effective_set(
+            role, permissions_for_role(role), by_role.get(role, {}), tab_ids
+        )
+        matrix[role] = {code: (code in eff) for code in all_codes}
     return matrix
 
+
 def save_role_permission_matrix(role, enabled_list):
-    """ط°ط®غŒط±ظ‡ ظ…ط§طھط±غŒط³ غŒع© ظ†ظ‚ط´ط› ط¨ط§ ط­ط°ظپ ط±ع©ظˆط±ط¯ظ‡ط§غŒ ظ‚ط¨ظ„غŒ ظˆ ط³ط§ط®طھ ظ…ط¬ظ…ظˆط¹ظ‡ ع©ط§ظ…ظ„."""
+    """ذخیره ماتریس یک نقش (دسترسی‌های کلی + دسترسی‌های اختصاصی هر تب)."""
     from .models import RolePermissionConfig
+
+    valid_codes = all_permission_codes()
+    valid_set = set(valid_codes)
+    if role == ROLE_ADMIN:
+        enabled_set = valid_set
+    else:
+        enabled_set = _sanitize_role_enabled(role, enabled_list, valid_codes=valid_set)
 
     RolePermissionConfig.objects.filter(role=role).delete()
     rows = [
-        RolePermissionConfig(role=role, permission=p, enabled=p in set(enabled_list))
-        for p in ALL_PERMISSIONS
+        RolePermissionConfig(role=role, permission=p, enabled=(p in enabled_set))
+        for p in valid_codes
     ]
     RolePermissionConfig.objects.bulk_create(rows)
-    return {p: (p in set(enabled_list)) for p in ALL_PERMISSIONS}
+    return {p: (p in enabled_set) for p in valid_codes}
+
 
 def user_permissions(user):
-    """ظ…ط¬ظ…ظˆط¹ظ‡ ط¯ط³طھط±ط³غŒâ€Œظ‡ط§غŒ ظ…ط¤ط«ط± غŒع© ع©ط§ط±ط¨ط±."""
+    """مجموعه دسترسی‌های مؤثر یک کاربر (شامل اولویت‌دهی دقیق هر تب)."""
+    tabs = _active_factory_tabs()
+    tab_ids = [t.id for t in tabs]
     if user.is_superuser:
-        return ALL_SET
+        return set(ALL_PERMISSIONS) | {
+            tab_permission_code(tid, act)
+            for tid in tab_ids
+            for act, _ in TAB_PERMISSION_ACTIONS
+        }
     profile = getattr(user, "profile", None)
     if profile is None:
         return set()
-    base = effective_role_permissions(profile.role)
+    if profile.role == ROLE_ADMIN:
+        return set(ALL_PERMISSIONS) | {
+            tab_permission_code(tid, act)
+            for tid in tab_ids
+            for act, _ in TAB_PERMISSION_ACTIONS
+        }
+
+    from .models import RolePermissionConfig
+
+    role = profile.role
+    defaults = permissions_for_role(role)
+    role_config = {
+        row.permission: row.enabled
+        for row in RolePermissionConfig.objects.filter(role=role)
+    }
+
     custom = profile.permissions or {}
     granted = set(custom.get("granted", []))
     denied = set(custom.get("denied", []))
-    return (base | granted) - denied
+    if role in (ROLE_OPERATOR, ROLE_VIEWER):
+        granted = {p for p in granted if not _is_restricted_perm(p)}
+
+    # دسترسی‌های پایه کلی
+    resolved = set()
+    for p in ALL_PERMISSIONS:
+        if p in denied:
+            continue
+        if p in granted or role_config.get(p, p in defaults):
+            resolved.add(p)
+
+    # دسترسی‌های هر تب بر اساس زنجیره اولویت:
+    # ۱) منع/اعطای سفارشی کاربر برای خود تب
+    # ۲) تنظیم سفارشی نقش برای خود تب
+    # ۳) دسترسی کلی کاربر/نقش برای factory-tabs.<action>
+    for tid in tab_ids:
+        for act, _ in TAB_PERMISSION_ACTIONS:
+            if role in (ROLE_OPERATOR, ROLE_VIEWER) and act in RESTRICTED_TAB_ACTIONS:
+                continue
+            t_code = tab_permission_code(tid, act)
+            if t_code in denied:
+                continue
+            if t_code in granted:
+                resolved.add(t_code)
+                continue
+            if t_code in role_config:
+                if role_config[t_code]:
+                    resolved.add(t_code)
+                continue
+            if f"factory-tabs.{act}" in resolved:
+                resolved.add(t_code)
+
+    if role in (ROLE_OPERATOR, ROLE_VIEWER):
+        resolved = {p for p in resolved if not _is_restricted_perm(p)}
+    return resolved
+
 
 def user_has_permission(user, code):
     if user.is_superuser:
         return True
+    if isinstance(code, (tuple, list, set, frozenset)):
+        perms = user_permissions(user)
+        return any(c in perms for c in code)
     return code in user_permissions(user)
 
+
+def user_has_tab_permission(user, tab_id, action):
+    """بررسی دسترسی یک کاربر به عملیات مشخص روی یک تب خاص."""
+    if user.is_superuser:
+        return True
+    profile = getattr(user, "profile", None)
+    if profile and profile.role == ROLE_ADMIN:
+        return True
+    if not tab_id:
+        return user_has_permission(user, f"factory-tabs.{action}")
+    return tab_permission_code(tab_id, action) in user_permissions(user)
+
+
+def user_has_any_tab_permission(user, tab_id, *actions):
+    if user.is_superuser:
+        return True
+    profile = getattr(user, "profile", None)
+    if profile and profile.role == ROLE_ADMIN:
+        return True
+    perms = user_permissions(user)
+    return any(tab_permission_code(tab_id, act) in perms for act in actions)
+
+
+def user_has_any_permission(user, *codes):
+    return user_has_permission(user, codes)
+
+
 def require_permission(code):
-    """ط¯ع©ظˆط±غŒطھظˆط± ط¨ط±ط±ط³غŒ ط¯ط³طھط±ط³غŒ ط¨ط±ط§غŒ طھط§ط¨ط¹â€ŒظˆغŒظˆظ‡ط§غŒ @api_view (ط§ط¬ط±ط§غŒ ظ…ط·ظ…ط¦ظ† ظ‚ط¨ظ„ ط§ط² ط¨ط¯ظ†ظ‡)."""
+    """دکوریتور بررسی دسترسی برای تابع‌ویوهای @api_view (اجرای مطمئن قبل از بدنه)."""
 
     def decorator(fn):
         @functools.wraps(fn)
         def wrapper(request, *args, **kwargs):
             if not user_has_permission(request.user, code):
                 return JsonResponse(
-                    {"detail": "ط´ظ…ط§ ط¨ظ‡ ط§غŒظ† ط¨ط®ط´ ط¯ط³طھط±ط³غŒ ظ†ط¯ط§ط±غŒط¯."}, status=403
+                    {"detail": "شما به این بخش دسترسی ندارید."}, status=403
                 )
             return fn(request, *args, **kwargs)
 
@@ -219,13 +494,14 @@ def require_permission(code):
 
     return decorator
 
+
 class HasPermission(permissions.BasePermission):
     """
-    ع©ظ„ط§ط³ ط¯ط³طھط±ط³غŒ DRF ط¨ط±ط§غŒ ظˆغŒظˆط³طھâ€Œظ‡ط§.
-    ط±ظˆغŒ viewset: `required_permission` + `action_permissions` (ع©ظ„ط§ط³)
+    کلاس دسترسی DRF برای ویوست‌ها.
+    روی viewset: `required_permission` + `action_permissions` (کلاس)
     """
 
-    message = "ط´ظ…ط§ ط¨ظ‡ ط§غŒظ† ط¨ط®ط´ ط¯ط³طھط±ط³غŒ ظ†ط¯ط§ط±غŒط¯."
+    message = "شما به این بخش دسترسی ندارید."
 
     def has_permission(self, request, view):
         action = getattr(view, "action", None)

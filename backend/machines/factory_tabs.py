@@ -14,6 +14,7 @@ from .formula import (
     compile_expr,
     evaluate,
     evaluate_ast,
+    norm_text,
     validate_expr,
     variables,
 )
@@ -526,7 +527,7 @@ def _extract_eq_index_cond(cond_ast, target_prefix):
 
 
 def _norm_eq_text(val):
-    return str(val).translate(_DIGIT_TRANS).replace("ي", "ی").replace("ك", "ک").strip()
+    return norm_text(val, strip_all_spaces=True)
 
 
 def _extract_record_raw_field(rec, t_inputs, t_outputs, rest):
@@ -971,6 +972,49 @@ def validate_linked_records(tab, linked_records, norm_map=None):
     return cleaned
 
 
+def _coerce_fallback_value(raw_val):
+    """تبدیل مقدار جایگزین دلخواه به عدد گردشده (در صورت عددی بودن) یا متن تمیز."""
+    if raw_val is None:
+        return None, None
+    s = str(raw_val).strip()
+    if s == "":
+        return None, None
+    num = _to_float_or_none(s)
+    if num is not None:
+        rounded = round(float(num), 2)
+        return rounded, rounded
+    return s, None
+
+
+def _apply_output_error_policy(o, conds, raw_msg, results, env, output_errors):
+    """اعمال رفتار انتخاب‌شده کاربر در زمان خطای فرمول یا برقرار نبودن شرط بین‌تبی."""
+    key = o.key
+    on_error = conds.get("on_error", "error")
+    custom_msg = (conds.get("error_message") or "").strip()
+
+    if on_error == "zero":
+        results[key] = 0.0
+        env[key] = 0.0
+        return
+    if on_error == "empty":
+        results[key] = None
+        return
+    if on_error == "custom":
+        stored, env_num = _coerce_fallback_value(conds.get("error_value"))
+        results[key] = stored
+        if env_num is not None:
+            env[key] = env_num
+        return
+    if on_error == "store_error":
+        err_text = custom_msg or (raw_msg if raw_msg.startswith("خطا") else f"خطا: {raw_msg}")
+        results[key] = err_text
+        output_errors[key] = err_text
+        return
+    if custom_msg:
+        raise ValueError(custom_msg)
+    raise ValueError(f"خطا در محاسبه‌ی خروجی «{o.name}»: {raw_msg}")
+
+
 def _compute_outputs(tab, env, line_id=None, record_ctx=None, batch_cache=None):
     if batch_cache is not None:
         output_defs = batch_cache["output_defs"]
@@ -1000,11 +1044,14 @@ def _compute_outputs(tab, env, line_id=None, record_ctx=None, batch_cache=None):
             env[key] = 0.0
             continue
 
-        on_error = conds.get("on_error", "error")
         upstream_err = next((output_errors[d] for d in deps_by_key[key] if d in output_errors), None)
         if upstream_err is not None:
-            results[key] = upstream_err
-            output_errors[key] = upstream_err
+            on_err_mode = conds.get("on_error", "error")
+            if on_err_mode in ("zero", "empty", "custom") or (conds.get("error_message") or "").strip():
+                _apply_output_error_policy(o, conds, upstream_err, results, env, output_errors)
+            else:
+                results[key] = upstream_err
+                output_errors[key] = upstream_err
             continue
 
         try:
@@ -1025,12 +1072,8 @@ def _compute_outputs(tab, env, line_id=None, record_ctx=None, batch_cache=None):
                 if cross_needed:
                     hint = "، ".join(cross_needed)
                     msg += f" — برای «{hint}» یا رکورد خاص همان تب را انتخاب کنید یا بازه‌ای بگذارید که در تب مقصد رکورد داشته باشد (میانگین هم‌بازه فعلاً خالی است)."
-            if on_error == "store_error":
-                err_text = msg if msg.startswith("خطا") else f"خطا: {msg}"
-                results[key] = err_text
-                output_errors[key] = err_text
-                continue
-            raise ValueError(f"خطا در محاسبه‌ی خروجی «{o.name}»: {msg}")
+            _apply_output_error_policy(o, conds, msg, results, env, output_errors)
+            continue
         results[key] = round(float(value), 2)
         env[key] = results[key]
     return results

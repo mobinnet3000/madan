@@ -322,7 +322,7 @@ export default function Lines() {
           <div className="flex gap-3">
             <div className="hidden h-10 w-10 items-center justify-center rounded-xl bg-slate-900 text-white dark:bg-white dark:text-slate-900 sm:flex"><FactoryIcon className="h-5 w-5" /></div>
             <div>
-              <h1 className="flex items-center gap-2 text-[17px] font-extrabold tracking-tight text-slate-900 dark:text-white">مدل‌سازی خطوط فرآوری <span className="hidden rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300 sm:inline-flex">{factory.name}</span></h1>
+              <h1 className="flex items-center gap-2 text-[17px] font-extrabold tracking-tight text-slate-900 dark:text-white">مدل‌سازی خطوط معدن <span className="hidden rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300 sm:inline-flex">{factory.name}</span></h1>
               <p className="mt-1 max-w-[560px] text-sm leading-5 text-slate-500 dark:text-slate-400">مدیریت کامل خطوط و دستگاه‌ها — افزودن، ویرایش، تصویر، ترتیب و ویژگی‌های فنی. فقط ادمین.</p>
               <div className="mt-2 flex flex-wrap items-center gap-1.5">
                 <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"><Layers className="h-3 w-3" />{formatNumber(stats.totalLines)} خط</span>
@@ -396,7 +396,7 @@ export default function Lines() {
       </div>
 
       {factory.lines.length === 0 ? (
-        <EmptyState icon={<Layers className="h-10 w-10" />} title="خط فرآوری تعریف نشده است" description="ادمین می‌تواند از دکمه «خط جدید» اولین خط را بسازد یا از پنل ادمین Django." action={canManageLines ? <button className="btn-primary mt-2" onClick={openCreateLine}><Plus className="h-4 w-4" /> ساخت اولین خط</button> : undefined} />
+        <EmptyState icon={<Layers className="h-10 w-10" />} title="خطی تعریف نشده است" description="ادمین می‌تواند از دکمه «خط جدید» اولین خط را بسازد یا از پنل ادمین Django." action={canManageLines ? <button className="btn-primary mt-2" onClick={openCreateLine}><Plus className="h-4 w-4" /> ساخت اولین خط</button> : undefined} />
       ) : !hasAny ? (
         <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50/60 p-10 text-center dark:border-slate-700 dark:bg-slate-900/40">
           <Search className="mx-auto h-10 w-10 text-slate-300 dark:text-slate-600" />

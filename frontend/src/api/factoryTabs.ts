@@ -1,5 +1,5 @@
 import { api } from './client'
-import { fetchPaginated, fetchAll } from './base'
+import { buildQuery, fetchAll } from './base'
 import type {
   FactoryTabBrief,
   FactoryTabFull,
@@ -49,10 +49,84 @@ export function validateTabFormula(tabId: number, expression: string) {
     .then((r) => r.data)
 }
 
-export const getFactoryTabRecords = (filters: FactoryTabRecordFilters = {}, page = 1, pageSize = 30) =>
-  fetchPaginated<FactoryTabRecord>('/factory-tab-records/', filters as unknown as Record<string, unknown>, page, pageSize)
+export interface FactoryTabRecordsPage {
+  count: number
+  total_records?: number
+  next: string | null
+  previous: string | null
+  results: FactoryTabRecord[]
+}
 
-export const fetchAllFactoryTabRecords = (filters: FactoryTabRecordFilters = {}, pageSize = 500) =>
+export interface AggStatBucket {
+  sum: number
+  avg: number
+  min: number
+  max: number
+  last: number
+  count: number
+}
+
+export interface DailySummaryDay {
+  date: string
+  record_count: number
+  error_count: number
+  single_hour: string
+  line_names: string[]
+  contractor_names: string[]
+  outputs: Record<string, AggStatBucket>
+  inputs: Record<string, AggStatBucket>
+}
+
+export interface DailySummaryResponse {
+  count: number
+  total_records: number
+  overall: {
+    outputs: Record<string, AggStatBucket>
+    inputs: Record<string, AggStatBucket>
+  }
+  results: DailySummaryDay[]
+}
+
+export const getFactoryTabRecords = (
+  filters: FactoryTabRecordFilters & {
+    paginate_by?: 'day'
+    ordering?: string
+    compact?: 1 | 0
+    search?: string
+    search_field?: string
+  } = {},
+  page = 1,
+  pageSize = 50,
+  signal?: AbortSignal,
+): Promise<FactoryTabRecordsPage> =>
+  api
+    .get<FactoryTabRecordsPage>('/factory-tab-records/', {
+      params: { ...buildQuery(filters as Record<string, unknown>), page, page_size: pageSize },
+      signal,
+    })
+    .then((r) => r.data)
+
+export const getFactoryTabDailySummary = (
+  filters: FactoryTabRecordFilters & {
+    ordering?: string
+    search?: string
+    search_field?: string
+  } = {},
+  page = 1,
+  pageSize = 100,
+  signal?: AbortSignal,
+): Promise<DailySummaryResponse> =>
+  api
+    .get<DailySummaryResponse>('/factory-tab-records/daily-summary/', {
+      params: { ...buildQuery(filters as Record<string, unknown>), page, page_size: pageSize },
+      signal,
+    })
+    .then((r) => r.data)
+
+export const fetchAllFactoryTabRecords = (
+  filters: FactoryTabRecordFilters & { search?: string; search_field?: string; compact?: 1 | 0 } = {},
+  pageSize = 500,
+) =>
   fetchAll<FactoryTabRecord>('/factory-tab-records/', filters as unknown as Record<string, unknown>, pageSize)
 
 export const createFactoryTabRecord = (payload: FactoryTabRecordPayload) =>
@@ -85,8 +159,17 @@ export const updateFactoryTabRecord = (id: number, payload: FactoryTabRecordPayl
 export const deleteFactoryTabRecord = (id: number) =>
   api.delete(`/factory-tab-records/${id}/`)
 
-export const getFactoryTabReports = (filters: { tab?: number; active?: number } = {}) =>
+export const getFactoryTabReports = (
+  filters: { tab?: number; factory?: number; scope?: 'tab' | 'downtime'; active?: number } = {},
+) =>
   api.get<FactoryTabReport[]>('/factory-tab-reports/', { params: filters }).then((r) => r.data)
+
+export const getDowntimeReportSchema = (factoryId: number) =>
+  api
+    .get<FactoryTabBrief>('/factory-tab-reports/downtime-schema/', {
+      params: { factory: factoryId },
+    })
+    .then((r) => r.data)
 
 export const createFactoryTabReport = (payload: FactoryTabReportPayload) =>
   api.post<FactoryTabReport>('/factory-tab-reports/', payload).then((r) => r.data)
@@ -108,6 +191,20 @@ export const deleteFactoryTabWidget = (reportId: number, widgetId: number) =>
 
 export function runFactoryTabReport(reportId: number, params: Record<string, unknown> = {}) {
   return api.get<FactoryTabReportRun>(`/factory-tab-reports/${reportId}/run/`, { params }).then((r) => r.data)
+}
+
+export function previewFactoryTabWidget(
+  reportId: number,
+  widgetType: string,
+  config: Record<string, unknown>,
+  params: Record<string, unknown> = {},
+) {
+  return api
+    .post<{ record_count: number; data: Record<string, unknown>; config: Record<string, unknown> }>(
+      `/factory-tab-reports/${reportId}/preview-widget/`,
+      { widget_type: widgetType, config, params },
+    )
+    .then((r) => r.data)
 }
 
 export function getFactoryTabReportTypes() {

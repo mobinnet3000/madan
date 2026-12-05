@@ -14,6 +14,8 @@ import re
 __all__ = [
     "FormulaError",
     "LOOKUP_FUNCTIONS",
+    "AGG_FUNCTIONS",
+    "norm_text",
     "validate_expr",
     "compile_expr",
     "variables",
@@ -100,11 +102,28 @@ LOOKUP_FUNCTIONS = {
     "lookup_or": (2, None),
 }
 
+AGG_FUNCTIONS = {
+    "agg_sum": (1, None),
+    "agg_avg": (1, None),
+    "agg_min": (1, None),
+    "agg_max": (1, None),
+    "agg_count": (0, None),
+}
+
 _DIGIT_TRANS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+_EXTRA_SPACE_RE = re.compile(r"[\s\u200c\u200d\u200e\u200f\ufeff]+")
 
 
-def _norm_text(value):
-    return str(value).translate(_DIGIT_TRANS).replace("ي", "ی").replace("ك", "ک").strip()
+def norm_text(value, strip_all_spaces=True):
+    """نرمال‌سازی متن برای تطبیق: تبدیل ارقام و حروف فارسی/عربی و (پیش‌فرض) حذف فاصله‌ها و نیم‌فاصله‌های اضافی."""
+    s = str(value).translate(_DIGIT_TRANS).replace("ي", "ی").replace("ك", "ک").strip()
+    if strip_all_spaces:
+        s = _EXTRA_SPACE_RE.sub("", s)
+    return s
+
+
+def _norm_text(value, strip_all_spaces=True):
+    return norm_text(value, strip_all_spaces=strip_all_spaces)
 
 
 def _compare_values(op, left, right):
@@ -117,7 +136,7 @@ def _compare_values(op, left, right):
             num_val = left if isinstance(left, (int, float)) else right
             str_val = right if isinstance(left, (int, float)) else left
             try:
-                parsed = float(_norm_text(str_val))
+                parsed = float(_norm_text(str_val, strip_all_spaces=False))
                 if math.isinf(parsed) or math.isnan(parsed):
                     raise ValueError
                 if isinstance(left, str):
@@ -443,8 +462,19 @@ class FormulaParser:
                             f"آرگومان هدف در تابع «{fn_lower}» باید به شکل «کلیدتب.کلیدفیلد» باشد."
                         )
                     return Node("CALL", fn_lower, left=args)
+                if len(parts) == 1 and fn_lower in AGG_FUNCTIONS:
+                    lo, hi = AGG_FUNCTIONS[fn_lower]
+                    if len(args) < lo or (hi is not None and len(args) > hi):
+                        raise FormulaError(
+                            f"تابع «{fn_lower}» حداقل {lo} آرگومان می‌خواهد ولی {len(args)} داده شده."
+                        )
+                    if fn_lower != "agg_count" and args[0].kind != "VAR":
+                        raise FormulaError(
+                            f"آرگومان اول تابع «{fn_lower}» باید نام فیلد عددی باشد (مثلاً in.stop_hours یا out.total)."
+                        )
+                    return Node("CALL", fn_lower, left=args)
                 if len(parts) != 1 or parts[0] not in _FUNCTIONS:
-                    allowed_fns = sorted(set(_FUNCTIONS) | set(LOOKUP_FUNCTIONS))
+                    allowed_fns = sorted(set(_FUNCTIONS) | set(LOOKUP_FUNCTIONS) | set(AGG_FUNCTIONS))
                     raise FormulaError(f"تابع ناشناخته «{parts[0]}» در فرمول — توابع مجاز: {', '.join(allowed_fns)}.")
                 lo, hi = _FUNCTION_ARITY[parts[0]]
                 if hi is None:
@@ -481,9 +511,10 @@ class FormulaParser:
         return found
 
     def analyze(self):
-        """استخراج متغیرهای مستقیم و فراخوانی‌های lookup برای اعتبارسنجی."""
+        """استخراج متغیرهای مستقیم، lookup و تجمیع‌های شرطی برای اعتبارسنجی."""
         direct_vars = set()
         lookups = []
+        aggs = []
 
         def collect_vars(node, out_set, forbid_lookup=False):
             if isinstance(node, list):
@@ -492,9 +523,9 @@ class FormulaParser:
                 return
             if node is None:
                 return
-            if node.kind == "CALL" and node.value in LOOKUP_FUNCTIONS:
+            if node.kind == "CALL" and (node.value in LOOKUP_FUNCTIONS or node.value in AGG_FUNCTIONS):
                 if forbid_lookup:
-                    raise FormulaError("استفاده تودرتو از تابع lookup در شرط مجاز نیست.")
+                    raise FormulaError(f"استفاده تودرتو از تابع «{node.value}» در شرط مجاز نیست.")
             if node.kind == "VAR":
                 out_set.add(node.value)
             collect_vars(node.left, out_set, forbid_lookup=forbid_lookup)
@@ -527,6 +558,20 @@ class FormulaParser:
                     "default_vars": default_vars,
                 })
                 return
+            if node.kind == "CALL" and node.value in AGG_FUNCTIONS:
+                args = node.left or []
+                has_target = node.value != "agg_count"
+                target_var = args[0].value if (has_target and args) else None
+                cond_nodes = args[1:] if has_target else args
+                cond_vars = set()
+                for cond_node in cond_nodes:
+                    collect_vars(cond_node, cond_vars, forbid_lookup=True)
+                aggs.append({
+                    "func": node.value,
+                    "target": target_var,
+                    "cond_vars": cond_vars,
+                })
+                return
             if node.kind == "VAR":
                 direct_vars.add(node.value)
             walk(node.left)
@@ -534,7 +579,7 @@ class FormulaParser:
 
         ast = self.parse()
         walk(ast)
-        return {"direct_vars": direct_vars, "lookups": lookups}
+        return {"direct_vars": direct_vars, "lookups": lookups, "aggs": aggs}
 
     def evaluate(self, env, lookup_resolver=None):
         ast = self.parse()
@@ -595,7 +640,7 @@ def _eval_ast(node, env, lookup_resolver=None, missing_as_none=False):
             raise FormulaError("نتیجه عمل حسابی نامعتبر است (بی‌نهایت/نامشخص).")
         return r
     if kind == "CALL":
-        if node.value in LOOKUP_FUNCTIONS:
+        if node.value in LOOKUP_FUNCTIONS or node.value in AGG_FUNCTIONS:
             if lookup_resolver is None:
                 raise FormulaError(f"تابع «{node.value}» در این بخش پشتیبانی نمی‌شود.")
             eval_fn = lambda sub_node, sub_env, man=False: _eval_ast(  # noqa: E731

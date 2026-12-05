@@ -6,9 +6,11 @@ import { FactoryProvider } from './store/FactoryContext'
 import { ToastProvider } from './components/ui/Toast'
 import { ThemeProvider } from './components/ui/Theme'
 import { PageLoader } from './components/ui/States'
+import { GlobalMiningRequestLoader } from './components/ui/MiningLoader'
 import Sidebar from './components/layout/Sidebar'
 import Topbar from './components/layout/Topbar'
 import Login from './components/layout/Login'
+import { COPYRIGHT_TEXT } from './constants'
 
 const Dashboard = lazy(() => import('./pages/Dashboard'))
 const Lines = lazy(() => import('./pages/Lines'))
@@ -33,16 +35,25 @@ function Page({ children }: { children: ReactNode }) {
 }
 
 class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
-  state = { error: null }
+  state: { error: Error | null } = { error: null }
   static getDerivedStateFromError(error: Error) { return { error } }
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error('ErrorBoundary caught:', error, info)
+  }
   render() {
     if (this.state.error) {
       return (
         <div className="flex min-h-screen items-center justify-center bg-grid p-4">
           <div className="card-glass max-w-md p-8 text-center dark:border-slate-700 dark:bg-slate-900/80">
             <h1 className="mb-3 text-xl font-bold text-rose-600">خطا در بارگذاری صفحه</h1>
-            <p className="mb-6 text-sm text-ink-600 dark:text-slate-300">مشکلی غیرمنتظره رخ داده است.</p>
-            <button className="btn-primary" onClick={() => this.setState({ error: null })}>تلاش مجدد</button>
+            <p className="mb-3 text-sm text-ink-600 dark:text-slate-300">مشکلی غیرمنتظره رخ داده است.</p>
+            <p className="mb-6 rounded-xl bg-rose-50 px-3 py-2 font-mono text-xs text-rose-700 dark:bg-rose-950/40 dark:text-rose-300" dir="ltr">
+              {this.state.error.message}
+            </p>
+            <div className="flex items-center justify-center gap-2">
+              <button className="btn-primary" onClick={() => this.setState({ error: null })}>تلاش مجدد</button>
+              <button className="btn-ghost" onClick={() => { this.setState({ error: null }); window.location.assign('/') }}>بازگشت به داشبورد</button>
+            </div>
           </div>
         </div>
       )
@@ -65,8 +76,8 @@ function AppInner() {
         <Sidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
         <div className="flex flex-1 flex-col overflow-hidden">
           <Topbar onMenuClick={() => setSidebarOpen(true)} />
-          <main className="flex-1 overflow-y-auto">
-            <div className="mx-auto max-w-7xl px-4 py-5 sm:px-6 sm:py-6">
+          <main className="flex flex-1 flex-col overflow-y-auto">
+            <div className="mx-auto w-full max-w-7xl flex-1 px-4 py-5 sm:px-6 sm:py-6">
               <AnimatePresence mode="wait">
                 <Suspense fallback={<PageLoader />}>
                   <Routes location={location} key={location.pathname}>
@@ -82,6 +93,9 @@ function AppInner() {
                 </Suspense>
               </AnimatePresence>
             </div>
+            <footer className="border-t border-[#e4ddd2]/80 bg-white/50 px-4 py-3 text-center text-[11px] font-medium text-ink-500 dark:border-slate-800 dark:bg-slate-900/40 dark:text-slate-400">
+              {COPYRIGHT_TEXT}
+            </footer>
           </main>
         </div>
       </div>
@@ -96,6 +110,7 @@ export default function App() {
         <AuthProvider>
           <ToastProvider>
             <AppInner />
+            <GlobalMiningRequestLoader />
           </ToastProvider>
         </AuthProvider>
       </ThemeProvider>

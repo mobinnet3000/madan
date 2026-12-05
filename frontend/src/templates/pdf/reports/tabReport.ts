@@ -7,7 +7,17 @@ import type {
   PdfRenderOptions,
   PdfTableConfig,
 } from '../../../utils/pdf/types'
-import type { FactoryTabBrief, FactoryTabReportRun } from '../../../types'
+import type {
+  FactoryTabBrief,
+  FactoryTabReportRun,
+  FilteredListColumn,
+  FilteredListRow,
+  FlowsheetCanvas,
+  FlowsheetEdge,
+  FlowsheetNodeResult,
+  FlowsheetZone,
+} from '../../../types'
+import { buildFlowsheetSvg } from '../../../components/factoryTabs/flowsheetGeometry'
 
 export interface TabReportPdfInput {
   title: string
@@ -42,14 +52,16 @@ export function buildTabReportPdf(input: TabReportPdfInput): PdfRenderOptions {
 
   const kpis: PdfKpiCard[] = []
   const kpiWidget = run.widgets.find((w) => w.type === 'kpi' && !w.error && w.data?.cards)
-  const cards = kpiWidget?.data?.cards ?? []
+  const cards = (kpiWidget?.data?.cards ?? []).filter((c) => !c.hidden)
   cards.slice(0, 6).forEach((c, i) => {
+    const subText = Object.keys(c.sub ?? {}).length
+      ? Object.entries(c.sub).map(([k, v]) => `${statLabel(k)} ${num(v)}`).join(' · ')
+      : ''
+    const suffixParts = [c.unit || '', subText].filter(Boolean)
     kpis.push({
       label: c.label,
-      value: num(c.value),
-      suffix: Object.keys(c.sub ?? {}).length
-        ? Object.entries(c.sub).map(([k, v]) => `${statLabel(k)} ${num(v)}`).join(' · ')
-        : undefined,
+      value: typeof c.value === 'string' ? c.value : num(c.value),
+      suffix: suffixParts.length ? suffixParts.join(' · ') : undefined,
       bg: ['#eff6ff', '#f0fdfa', '#faf5ff', '#fff7ed', '#f0f9ff', '#fef2f2'][i % 6],
       color: ['#1e3a5f', '#0f766e', '#6b21a8', '#9a3412', '#075985', '#991b1b'][i % 6],
     })
@@ -142,7 +154,48 @@ export function buildTabReportPdf(input: TabReportPdfInput): PdfRenderOptions {
     variant: 'striped', striped: true, bordered: false,
     headerBg: '#1e3a5f', headerColor: '#fff', showRowNumbers: true, maxRows: 400,
   }
+
+  // لیست‌های فیلترشده (filtered_list)
+  run.widgets
+    .filter((w) => w.type === 'filtered_list' && !w.error && w.data?.rows?.length)
+    .forEach((w) => {
+      const fCols = (w.data!.columns ?? []) as unknown as FilteredListColumn[]
+      const fRows = (w.data!.rows ?? []) as unknown as FilteredListRow[]
+      tables.push({
+        columns: fCols.map((c) => ({
+          key: c.key,
+          header: c.unit ? `${c.label} (${c.unit})` : c.label,
+          align: 'center' as const,
+          format: (v: unknown) => (typeof v === 'number' ? formatNumber(v) : v === null || v === undefined || v === '' ? '—' : String(v)),
+        })),
+        rows: fRows.map((r) => r.cells as Record<string, unknown>),
+        variant: 'striped', striped: true, bordered: false,
+        headerBg: '#0f2040', headerColor: '#fff', showRowNumbers: true, maxRows: 250,
+      } as never)
+    })
+
   base.tables = [...(base.tables ?? []), ...tables, detailTable]
+
+  // فلوشیت‌های گرافیکی (flowsheet) به صورت SVG در خروجی PDF
+  const flowSections = run.widgets
+    .filter((w) => w.type === 'flowsheet' && !w.error && (w.data?.nodes?.length ?? 0) > 0)
+    .map((w) => {
+      const svg = buildFlowsheetSvg({
+        canvas: (w.data!.canvas ?? { width: 1200, height: 680, direction: 'rtl', show_grid: false }) as FlowsheetCanvas,
+        zones: (w.data!.zones ?? []) as FlowsheetZone[],
+        nodes: (w.data!.nodes ?? []) as FlowsheetNodeResult[],
+        edges: (w.data!.edges ?? []) as FlowsheetEdge[],
+        title: w.title,
+      })
+      return {
+        type: 'text' as const,
+        title: w.title,
+        html: `<div style="border:1px solid #cbd5e1;border-radius:10px;padding:8px;background:#fff;overflow:hidden"><div style="width:100%;height:auto">${svg.replace(/width="\d+"\s+height="\d+"/, 'style="width:100%;height:auto;display:block;background:#fff"')}</div></div>`,
+      }
+    })
+  if (flowSections.length) {
+    base.sections = [...(base.sections ?? []), ...flowSections]
+  }
 
   const guide = `<div style="font-size:7px;color:#475569;line-height:1.8">
     <div style="font-weight:700;color:#0f2040;margin-bottom:4px">ساختار این گزارش — تب «${tab.name}»</div>

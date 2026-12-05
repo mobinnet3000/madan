@@ -1,6 +1,93 @@
 import { useMemo, useState } from 'react'
 import { Database, Plus, Trash2 } from 'lucide-react'
-import type { FactoryTabFull } from '../../types'
+import type { FactoryTabFull, OutputConditions, OutputOnErrorMode } from '../../types'
+
+export const ON_ERROR_OPTIONS: { value: OutputOnErrorMode; label: string }[] = [
+  { value: 'error', label: 'خطا بده و کلاً رکورد ثبت نشود (پیش‌فرض)' },
+  { value: 'store_error', label: 'رکورد ثبت شود و متن خطا ذخیره شود' },
+  { value: 'zero', label: 'در صورت خطا عدد صفر (۰) ثبت شود' },
+  { value: 'empty', label: 'در صورت خطا مقدار خالی (—) بماند' },
+  { value: 'custom', label: 'در صورت خطا مقدار دلخواه جایگزین ثبت شود' },
+]
+
+export function OutputErrorPolicyPicker({
+  conditions,
+  onChange,
+  label = 'رفتار هنگام خطا یا برقرار نبودن شرط بین‌تبی:',
+  compact = false,
+}: {
+  conditions?: OutputConditions
+  onChange: (next: OutputConditions) => void
+  label?: string
+  compact?: boolean
+}) {
+  const mode: OutputOnErrorMode = conditions?.on_error ?? 'error'
+  const update = (patch: Partial<OutputConditions>) => {
+    const next: OutputConditions = { ...(conditions ?? {}), ...patch }
+    if (!next.on_error || next.on_error === 'error') delete next.on_error
+    if (next.on_error === 'custom') delete next.error_message
+    else if (next.on_error === 'zero' || next.on_error === 'empty') {
+      delete next.error_message
+      delete next.error_value
+    } else {
+      delete next.error_value
+    }
+    onChange(next)
+  }
+
+  return (
+    <div className={compact ? 'space-y-2' : 'mt-2 space-y-2 rounded-xl border border-ink-100 bg-ink-50/40 p-2.5 dark:border-slate-700/80 dark:bg-slate-800/40'}>
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <label className="text-[11px] font-bold text-ink-600 dark:text-slate-300">{label}</label>
+        <select
+          className="input !h-8 w-auto flex-1 min-w-[240px] !py-0 text-[11px]"
+          value={mode}
+          onChange={(e) => update({ on_error: e.target.value as OutputOnErrorMode })}
+        >
+          {ON_ERROR_OPTIONS.map((opt) => (
+            <option key={opt.value} value={opt.value}>
+              {opt.label}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {mode === 'custom' && (
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <label className="text-[11px] font-semibold text-ink-600 dark:text-slate-300">
+            مقدار جایگزین هنگام خطا (عدد یا متن) *:
+          </label>
+          <input
+            type="text"
+            className="input !h-8 flex-1 min-w-[200px] !py-0 text-[11px]"
+            placeholder="مثلاً: 100 یا «توافقی» یا «در انتظار نرخ»"
+            value={conditions?.error_value ?? ''}
+            onChange={(e) => update({ error_value: e.target.value })}
+          />
+        </div>
+      )}
+
+      {(mode === 'error' || mode === 'store_error') && (
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <label className="text-[11px] font-semibold text-ink-600 dark:text-slate-300">
+            متن خطای دلخواه (اختیاری):
+          </label>
+          <input
+            type="text"
+            className="input !h-8 flex-1 min-w-[220px] !py-0 text-[11px]"
+            placeholder={
+              mode === 'store_error'
+                ? 'مثلاً: «خطا: نرخ مرجع ثبت نشده» (خالی = متن خودکار خطا)'
+                : 'مثلاً: «ابتدا رکورد تب مرجع را ثبت کنید» (خالی = پیام پیش‌فرض)'
+            }
+            value={conditions?.error_message ?? ''}
+            onChange={(e) => update({ error_message: e.target.value })}
+          />
+        </div>
+      )}
+    </div>
+  )
+}
 
 type LookupFunc =
   | 'lookup'
@@ -68,16 +155,16 @@ export default function SqlLookupBuilder({
   currentInputs,
   currentOutputs,
   onInsert,
-  onErrorMode,
-  onChangeErrorMode,
+  outputConditions,
+  onChangeOutputConditions,
 }: {
   currentTabId: number
   allTabs: FactoryTabFull[]
   currentInputs: { key: string; name: string; input_type: 'number' | 'text' | 'select' }[]
   currentOutputs: { key: string; name: string }[]
   onInsert: (expr: string) => void
-  onErrorMode?: 'error' | 'store_error'
-  onChangeErrorMode?: (mode: 'error' | 'store_error') => void
+  outputConditions?: OutputConditions
+  onChangeOutputConditions?: (next: OutputConditions) => void
 }) {
   const [open, setOpen] = useState(false)
 
@@ -380,19 +467,14 @@ export default function SqlLookupBuilder({
             ))}
           </div>
 
-          {onChangeErrorMode && (
-            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-indigo-200/80 bg-white/70 px-2.5 py-1.5 dark:border-indigo-900/50 dark:bg-slate-800/70">
-              <span className="text-[11px] font-bold text-ink-700 dark:text-slate-200">
-                ۵. اگر شرط برقرار نبود (رکورد مطابق یافت نشد):
-              </span>
-              <select
-                className="input !h-8 flex-1 min-w-[220px] !py-0 text-xs"
-                value={onErrorMode ?? 'error'}
-                onChange={(e) => onChangeErrorMode(e.target.value as 'error' | 'store_error')}
-              >
-                <option value="error">خطا بده و کلاً رکورد ثبت نشود (پیش‌فرض)</option>
-                <option value="store_error">رکورد ثبت شود و متن خطا به‌عنوان مقدار خروجی ذخیره شود</option>
-              </select>
+          {onChangeOutputConditions && (
+            <div className="rounded-lg border border-indigo-200/80 bg-white/70 px-2.5 py-2 dark:border-indigo-900/50 dark:bg-slate-800/70">
+              <OutputErrorPolicyPicker
+                compact
+                label="۵. اگر شرط برقرار نبود یا خطا رخ داد:"
+                conditions={outputConditions}
+                onChange={onChangeOutputConditions}
+              />
             </div>
           )}
 
@@ -414,7 +496,7 @@ export default function SqlLookupBuilder({
           </div>
 
           <p className="text-[10px] leading-relaxed text-ink-500 dark:text-slate-400">
-            💡 مقدار خوانده‌شده هنگام ثبت رکورد محاسبه و در خروجی همین رکورد ذخیره می‌شود؛ بنابراین اگر بعداً قیمت یا مقدار در تب مرجع تغییر کند، رکوردهای قبلی تغییر نمی‌کنند.
+            💡 مقدار خوانده‌شده هنگام ثبت رکورد محاسبه و در خروجی همین رکورد ذخیره می‌شود؛ تطبیق نام‌ها و متون در شرط‌های lookup به‌صورت خودکار بدون حساسیت به فاصله (Space)، نیم‌فاصله و حروف عربی/فارسی انجام می‌شود.
           </p>
         </div>
       )}

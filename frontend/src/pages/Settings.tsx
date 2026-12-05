@@ -128,7 +128,7 @@ function LinesTab({ factories, canManage, reload, notify }: any) {
         <div className="space-y-3">
           {!editing && <div><label className="label">کارخانه *</label><select className="input" value={form.factory} onChange={e => setForm({ ...form, factory: e.target.value })}><option value="">—</option>{factories.map((f: any) => <option key={f.id} value={f.id}>{f.name}</option>)}</select></div>}
           <div><label className="label">نام خط *</label><input className="input" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} /></div>
-          <div className="grid grid-cols-2 gap-3"><div><label className="label">نوع</label><select className="input" value={form.line_type} onChange={e => setForm({ ...form, line_type: e.target.value })}><option value="crushing">خردایش</option><option value="processing">فرآوری</option><option value="conveying">انتقال</option><option value="other">سایر</option></select></div><div><label className="label">قالب {editing ? '(خالی=بدون تغییر)' : '*'}</label><select className="input" value={form.template} onChange={e => setForm({ ...form, template: e.target.value })}><option value="">—</option>{tpls.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select></div></div>
+          <div className="grid grid-cols-2 gap-3"><div><label className="label">نوع</label><select className="input" value={form.line_type} onChange={e => setForm({ ...form, line_type: e.target.value })}><option value="crushing">خردایش</option><option value="processing">عملیات و تولید</option><option value="conveying">انتقال</option><option value="other">سایر</option></select></div><div><label className="label">قالب {editing ? '(خالی=بدون تغییر)' : '*'}</label><select className="input" value={form.template} onChange={e => setForm({ ...form, template: e.target.value })}><option value="">—</option>{tpls.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select></div></div>
           <div><label className="label">توضیحات</label><textarea className="input" value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} /></div>
         </div>
       </Modal>
@@ -230,13 +230,13 @@ function AttrsTab({ canManage, notify }: any) {
 
 function TabsSettingsTab({ notify, reload }: any) {
   const { selectedFactory } = useFactory()
-  const { user } = useAuth()
+  const { user, refreshUser } = useAuth()
   const tabs = useMemo(() => (selectedFactory?.report_tabs ?? []).filter((t: any) => t.is_active), [selectedFactory])
   const [open, setOpen] = useState(false)
   const [saving, setSaving] = useState(false)
   const [form, setForm] = useState({ name: '', key: '', description: '' })
 
-  const canManage = hasPerm(user?.permissions, 'factory-tabs.manage')
+  const canManage = user?.is_superuser || user?.role === 'admin' || hasPerm(user?.permissions, 'factory-tabs.manage')
 
   if (!selectedFactory) {
     return <div className="card p-6 text-center text-sm text-slate-400">ابتدا یک کارخانه را از نوار بالا انتخاب کنید.</div>
@@ -261,6 +261,7 @@ function TabsSettingsTab({ notify, reload }: any) {
       notify('تب ساخته شد؛ تنظیمات آن را از صفحه خود تب انجام دهید')
       setOpen(false); setForm({ name: '', key: '', description: '' })
       reload()
+      refreshUser()
     } catch (e: any) { notify(e.message, 'error') }
     finally { setSaving(false) }
   }

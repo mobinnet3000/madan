@@ -102,9 +102,17 @@ export function formatJalaliSlashAs(jalaliSlashStr: string, fmt: ExcelDateFormat
   return formatJalaliForExcel(p[0], p[1], p[2], fmt)
 }
 
-function excelSerialToJalali(serial: number): string | null {
-  const excelEpoch = new Date(Date.UTC(1899, 11, 30))
-  const jsDate = new Date(excelEpoch.getTime() + serial * 86400000)
+function stripInvisibleChars(s: string): string {
+  return s
+    .replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, '')
+    .replace(/\u00A0/g, ' ')
+}
+
+function excelSerialToJalali(serial: number, date1904 = false): string | null {
+  // حذف بخش اعشاری با جبران خطای ممیز شناور اکسل (مثل 46103.9999999)
+  const wholeDays = Math.floor(serial + 1e-6)
+  const excelEpoch = date1904 ? Date.UTC(1904, 0, 1) : Date.UTC(1899, 11, 30)
+  const jsDate = new Date(excelEpoch + wholeDays * 86400000)
   if (isNaN(jsDate.getTime())) return null
   const [jy, jm, jd] = gregorianToJalali(
     jsDate.getUTCFullYear(),
@@ -114,14 +122,40 @@ function excelSerialToJalali(serial: number): string | null {
   return formatJalaliSlash(jy, jm, jd)
 }
 
+const MONTH_NAME_MAP: Record<string, number> = {
+  jan: 1, january: 1,
+  feb: 2, february: 2,
+  mar: 3, march: 3,
+  apr: 4, april: 4,
+  may: 5,
+  jun: 6, june: 6,
+  jul: 7, july: 7,
+  aug: 8, august: 8,
+  sep: 9, sept: 9, september: 9,
+  oct: 10, october: 10,
+  nov: 11, november: 11,
+  dec: 12, december: 12,
+}
+
 /**
  * تبدیل هر تاریخ ورودی (طبق فرمت انتخاب‌شده یا تشخیص خودکار) به فرمت کانونی شمسی YYYY/MM/DD
  */
 export function parseExcelDateWithFormat(
   val: unknown,
   fmt: ExcelImportDateFormat = 'auto',
+  opts?: { date1904?: boolean },
 ): string | null {
   if (val === null || val === undefined || val === '') return null
+
+  if (val instanceof Date) {
+    if (isNaN(val.getTime())) return null
+    const [jy, jm, jd] = gregorianToJalali(
+      val.getFullYear(),
+      val.getMonth() + 1,
+      val.getDate(),
+    )
+    return formatJalaliSlash(jy, jm, jd)
+  }
 
   if (typeof val === 'number' && Number.isFinite(val)) {
     // اگر عدد ۸ رقمی شبیه 14050103 یا 20260323 باشد
@@ -136,16 +170,53 @@ export function parseExcelDateWithFormat(
         return formatJalaliSlash(jy, jm, jd)
       }
     }
-    return excelSerialToJalali(val)
+    if (val > 0 && val < 200000) {
+      return excelSerialToJalali(val, opts?.date1904)
+    }
+    return null
   }
 
-  let str = normalizePersianDigits(String(val)).trim()
+  let str = normalizePersianDigits(stripInvisibleChars(String(val))).trim()
   if (!str) return null
 
-  // حذف بخش زمان در صورت وجود (مثلاً 1405/01/03 08:30 یا 2026-03-23T00:00:00)
-  str = str.split(/[T\s]+/)[0].trim()
+  // پشتیبانی از تاریخ سریال عددی در قالب متن (مثلاً "46104" یا "46104.5")
+  if (/^\d{4,5}(\.\d+)?$/.test(str)) {
+    const num = Number(str)
+    if (num >= 1000 && num < 200000) {
+      return excelSerialToJalali(num, opts?.date1904)
+    }
+  }
 
-  const compactMatch = str.match(/^(\d{4})(\d{2})(\d{2})$/)
+  // حذف بخش زمان در صورت وجود (مثلاً 1405/01/03 08:30 یا 2026-03-23T00:00:00Z)
+  str = str.replace(/T\d{1,2}:\d{2}.*$/, '').trim()
+  // یکسان‌سازی جداکننده‌های یونیکد و حذف فاصله اطراف جداکننده (مثلاً "1405 / 01 / 03" یا "1405–01–03")
+  str = str.replace(/[–—−‐‑‒؍\\]/g, '/').replace(/\s*([/\-.])\s*/g, '$1')
+
+  // تاریخ‌های دارای نام ماه انگلیسی مثل 23-Mar-2026 یا Mar 23, 2026
+  const dmyNameMatch = str.match(/(\d{1,2})[/\-\s]+([A-Za-z]{3,9})[/\-\s,]+(\d{2,4})/)
+  if (dmyNameMatch) {
+    const day = Number(dmyNameMatch[1])
+    const mon = MONTH_NAME_MAP[dmyNameMatch[2].toLowerCase()]
+    const rawY = Number(dmyNameMatch[3])
+    const gy = rawY < 100 ? 2000 + rawY : rawY
+    if (mon && isValidGregorian(gy, mon, day)) {
+      const [jy, jm, jd] = gregorianToJalali(gy, mon, day)
+      return formatJalaliSlash(jy, jm, jd)
+    }
+  }
+  const mdyNameMatch = str.match(/([A-Za-z]{3,9})[\s\-/]+(\d{1,2})[,\s\-/]+(\d{2,4})/)
+  if (mdyNameMatch) {
+    const mon = MONTH_NAME_MAP[mdyNameMatch[1].toLowerCase()]
+    const day = Number(mdyNameMatch[2])
+    const rawY = Number(mdyNameMatch[3])
+    const gy = rawY < 100 ? 2000 + rawY : rawY
+    if (mon && isValidGregorian(gy, mon, day)) {
+      const [jy, jm, jd] = gregorianToJalali(gy, mon, day)
+      return formatJalaliSlash(jy, jm, jd)
+    }
+  }
+
+  const compactMatch = str.match(/\b(\d{4})(\d{2})(\d{2})\b/)
   if (compactMatch) {
     const y = Number(compactMatch[1])
     const m = Number(compactMatch[2])
@@ -157,10 +228,11 @@ export function parseExcelDateWithFormat(
       const [jy, jm, jd] = gregorianToJalali(y, m, d)
       return formatJalaliSlash(jy, jm, jd)
     }
-    return null
+    if (fmt !== 'auto') return null
   }
 
-  const partsMatch = str.match(/^(\d{1,4})[/\-.](\d{1,2})[/\-.](\d{1,4})$/)
+  // استخراج الگوی تاریخ از رشته (حتی اگر پیشوند/پسوند متنی یا ساعت داشته باشد)
+  const partsMatch = str.match(/(\d{1,4})[/\-.](\d{1,2})[/\-.](\d{1,4})/)
   if (!partsMatch) return null
   const a = Number(partsMatch[1])
   const b = Number(partsMatch[2])
@@ -188,20 +260,33 @@ export function parseExcelDateWithFormat(
   }
 
   // حالت تشخیص خودکار (auto)
-  if (c >= 1300 && c <= 1500 && isValidJalali(c, b, a)) {
-    return formatJalaliSlash(c, b, a)
+  if (c >= 1300 && c <= 1500) {
+    if (isValidJalali(c, b, a)) return formatJalaliSlash(c, b, a)
+    if (isValidJalali(c, a, b)) return formatJalaliSlash(c, a, b)
   }
-  if (c >= 1900 && c <= 2100 && isValidGregorian(c, b, a)) {
-    const [jy, jm, jd] = gregorianToJalali(c, b, a)
-    return formatJalaliSlash(jy, jm, jd)
+  if (c >= 1900 && c <= 2100) {
+    if (isValidGregorian(c, b, a)) {
+      const [jy, jm, jd] = gregorianToJalali(c, b, a)
+      return formatJalaliSlash(jy, jm, jd)
+    }
+    if (isValidGregorian(c, a, b)) {
+      const [jy, jm, jd] = gregorianToJalali(c, a, b)
+      return formatJalaliSlash(jy, jm, jd)
+    }
   }
   if (a >= 1900 && a <= 2100 && isValidGregorian(a, b, c)) {
     const [jy, jm, jd] = gregorianToJalali(a, b, c)
     return formatJalaliSlash(jy, jm, jd)
   }
-  const jy = a < 100 ? 1400 + a : a
-  if (isValidJalali(jy, b, c)) {
-    return formatJalaliSlash(jy, b, c)
+  if (a >= 1300 && a <= 1500 && isValidJalali(a, b, c)) {
+    return formatJalaliSlash(a, b, c)
+  }
+  const jyFront = a < 100 ? 1400 + a : a
+  if (isValidJalali(jyFront, b, c)) {
+    return formatJalaliSlash(jyFront, b, c)
+  }
+  if (c < 100 && isValidJalali(1400 + c, b, a)) {
+    return formatJalaliSlash(1400 + c, b, a)
   }
   return null
 }
@@ -347,7 +432,7 @@ export function clearSavedExcelConfig(tabId: number): void {
 }
 
 function normHeader(s: string): string {
-  return normalizePersianDigits(String(s || ''))
+  return normalizePersianDigits(stripInvisibleChars(String(s || '')))
     .replace(/ي/g, 'ی')
     .replace(/ك/g, 'ک')
     .replace(/\(.*?\)/g, '')

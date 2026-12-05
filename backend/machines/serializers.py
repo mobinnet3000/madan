@@ -371,12 +371,33 @@ def _normalize_output_conditions(raw_conds):
         return {}
     conds = dict(raw_conds)
     on_err = conds.get("on_error")
-    if on_err is not None and on_err not in ("error", "store_error"):
+    allowed_modes = ("error", "store_error", "zero", "empty", "custom")
+    if on_err is not None and on_err not in allowed_modes:
         raise serializers.ValidationError(
-            {"conditions": "مقدار on_error باید یکی از error یا store_error باشد."}
+            {"conditions": f"مقدار on_error باید یکی از {' / '.join(allowed_modes)} باشد."}
         )
-    if on_err == "error":
+    if on_err in (None, "error"):
         conds.pop("on_error", None)
+
+    err_msg = conds.get("error_message")
+    if err_msg is not None:
+        cleaned_msg = str(err_msg).strip()
+        if cleaned_msg and (on_err in (None, "error", "store_error")):
+            conds["error_message"] = cleaned_msg
+        else:
+            conds.pop("error_message", None)
+
+    err_val = conds.get("error_value")
+    if on_err == "custom":
+        cleaned_val = "" if err_val is None else str(err_val).strip()
+        if not cleaned_val:
+            raise serializers.ValidationError(
+                {"conditions": "در حالت «ثبت مقدار جایگزین»، وارد کردن مقدار دلخواه الزامی است."}
+            )
+        conds["error_value"] = cleaned_val
+    else:
+        conds.pop("error_value", None)
+
     return conds
 
 
@@ -586,9 +607,84 @@ class FactoryTabRecordSerializer(serializers.ModelSerializer):
     def get_linked_records_detail(self, obj):
         from .models import FactoryTabRecord as _Record
 
+        linked = obj.linked_records or {}
+        if not linked:
+            return []
+        linked_map = self.context.get("linked_map")
         detail = []
-        for key, rid in (obj.linked_records or {}).items():
-            rec = _Record.objects.filter(pk=rid).select_related("tab", "line", "contractor").first()
+        for key, rid in linked.items():
+            if linked_map is not None:
+                rec = linked_map.get(rid)
+            else:
+                rec = _Record.objects.filter(pk=rid).select_related("tab", "line", "contractor").first()
+            if rec is None:
+                continue
+            detail.append({
+                "tab_key": key,
+                "record_id": rec.id,
+                "tab_name": rec.tab.name if rec.tab_id else "",
+                "line_name": rec.line.name if rec.line_id else None,
+                "date_from": rec.date_from.isoformat() if rec.date_from else None,
+                "date_to": rec.date_to.isoformat() if rec.date_to else None,
+                "hour": rec.hour.strftime("%H:%M") if rec.hour else None,
+                "inputs": rec.inputs or {},
+                "outputs": rec.outputs or {},
+            })
+        return detail
+
+
+class FactoryTabRecordListSerializer(serializers.ModelSerializer):
+    """سریالایزر سبک برای لیست روزمحور رکوردهای تب (بدون تکرار اسکیمای ورودی/خروجی در هر ردیف)."""
+
+    tab = serializers.SerializerMethodField()
+    line = serializers.SerializerMethodField()
+    contractor = serializers.SerializerMethodField()
+    date_from_jalali = serializers.SerializerMethodField()
+    date_to_jalali = serializers.SerializerMethodField()
+    linked_records_detail = serializers.SerializerMethodField()
+
+    class Meta:
+        model = FactoryTabRecord
+        fields = [
+            "id", "tab", "line", "contractor",
+            "date_from", "date_to", "date_from_jalali", "date_to_jalali",
+            "hour", "inputs", "outputs", "note", "linked_records",
+            "linked_records_detail", "created_by", "created_at",
+        ]
+
+    def get_tab(self, obj):
+        return {"id": obj.tab_id, "key": obj.tab.key, "name": obj.tab.name} if obj.tab_id else None
+
+    def get_line(self, obj):
+        return {"id": obj.line_id, "name": obj.line.name} if obj.line_id else None
+
+    def get_contractor(self, obj):
+        return {"id": obj.contractor_id, "name": obj.contractor.name} if obj.contractor_id else None
+
+    def _jalali_cached(self, d):
+        if not d:
+            return ""
+        cache = self.context.setdefault("jalali_cache", {})
+        res = cache.get(d)
+        if res is None:
+            res = jalali_and_weekday(d)["date_jalali"]
+            cache[d] = res
+        return res
+
+    def get_date_from_jalali(self, obj):
+        return self._jalali_cached(obj.date_from)
+
+    def get_date_to_jalali(self, obj):
+        return self._jalali_cached(obj.date_to)
+
+    def get_linked_records_detail(self, obj):
+        linked = obj.linked_records or {}
+        if not linked:
+            return []
+        linked_map = self.context.get("linked_map") or {}
+        detail = []
+        for key, rid in linked.items():
+            rec = linked_map.get(rid)
             if rec is None:
                 continue
             detail.append({
@@ -631,7 +727,14 @@ class FactoryTabWidgetSerializer(serializers.ModelSerializer):
         if report is not None:
             try:
                 metric_keys = [m.get("key") for m in (report.metrics or []) if isinstance(m, dict)]
-                attrs["config"] = validate_widget_config(report.tab, wtype, config, metric_keys=metric_keys)
+                cleaned = validate_widget_config(report.effective_tab, wtype, config, metric_keys=metric_keys)
+                pid = (cleaned.get("layout") or {}).get("parent_id") if isinstance(cleaned, dict) else None
+                if pid is not None:
+                    if self.instance is not None and pid == self.instance.id:
+                        raise ValueError("یک ویجت نمی‌تواند زیرمجموعه خودش باشد.")
+                    if not report.widgets.filter(pk=pid).exists():
+                        raise ValueError("ویجت والد انتخاب‌شده در این گزارش وجود ندارد.")
+                attrs["config"] = cleaned
             except ValueError as e:
                 raise serializers.ValidationError({"config": str(e)})
         return attrs
@@ -643,27 +746,51 @@ class FactoryTabReportSerializer(serializers.ModelSerializer):
     class Meta:
         model = FactoryTabReport
         fields = [
-            "id", "tab", "name", "description", "is_default", "order", "is_active",
+            "id", "scope", "factory", "tab", "name", "description", "is_default", "order", "is_active",
             "filters", "metrics", "widgets", "created_at", "updated_at",
         ]
         read_only_fields = ["created_at", "updated_at"]
 
     def validate(self, attrs):
-        from .tab_reports import ALLOWED_REPORT_FILTERS, normalize_report_filters, validate_report_metrics
+        from .tab_reports import (
+            ALLOWED_DOWNTIME_FILTERS,
+            ALLOWED_REPORT_FILTERS,
+            build_downtime_tab_proxy,
+            normalize_report_filters,
+            validate_report_metrics,
+        )
 
+        scope = attrs.get("scope") or (self.instance.scope if self.instance else "tab")
+        factory = attrs.get("factory") or (self.instance.factory if self.instance else None) or self.context.get("factory")
         tab = attrs.get("tab") or (self.instance.tab if self.instance else None)
         if tab is None and self.context.get("tab") is not None:
             tab = self.context["tab"]
             attrs["tab"] = tab
+
+        if scope == "downtime":
+            if factory is None:
+                raise serializers.ValidationError({"factory": "برای گزارش توقفات، انتخاب کارخانه الزامی است."})
+            attrs["factory"] = factory
+            attrs["tab"] = None
+            etab = build_downtime_tab_proxy(factory)
+            allowed_filters = ALLOWED_DOWNTIME_FILTERS
+        else:
+            if tab is None:
+                raise serializers.ValidationError({"tab": "انتخاب تب الزامی است."})
+            if factory is None:
+                attrs["factory"] = tab.factory
+            etab = tab
+            allowed_filters = ALLOWED_REPORT_FILTERS
+
         if "filters" in attrs:
-            if not isinstance(attrs["filters"], list) or any(f not in ALLOWED_REPORT_FILTERS for f in attrs["filters"]):
+            if not isinstance(attrs["filters"], list) or any(f not in allowed_filters for f in attrs["filters"]):
                 raise serializers.ValidationError(
-                    {"filters": f"فیلترها باید زیرمجموعه‌ای از {list(ALLOWED_REPORT_FILTERS)} باشند."}
+                    {"filters": f"فیلترها باید زیرمجموعه‌ای از {list(allowed_filters)} باشند."}
                 )
-            attrs["filters"] = normalize_report_filters(attrs["filters"])
-        if "metrics" in attrs and tab is not None:
+            attrs["filters"] = normalize_report_filters(attrs["filters"], allowed=allowed_filters)
+        if "metrics" in attrs and etab is not None:
             try:
-                attrs["metrics"] = validate_report_metrics(tab, attrs["metrics"] or [])
+                attrs["metrics"] = validate_report_metrics(etab, attrs["metrics"] or [])
             except ValueError as e:
                 raise serializers.ValidationError({"metrics": str(e)})
         return attrs

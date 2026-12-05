@@ -670,25 +670,47 @@ class FactoryTabRecord(models.Model):
         super().save(*args, **kwargs)
 
 
-class FactoryTabReport(models.Model):
-    """گزارش قابل‌تنظیم یک تب — Backend منطق Report فرانت را از روی Config اجرا می‌کند."""
+REPORT_SCOPE_CHOICES = [
+    ("tab", "تب کارخانه"),
+    ("downtime", "توقفات خط تولید"),
+]
 
+
+class FactoryTabReport(models.Model):
+    """گزارش قابل‌تنظیم یک تب یا بخش توقفات — Backend منطق Report فرانت را از روی Config اجرا می‌کند."""
+
+    scope = models.CharField(
+        max_length=20,
+        choices=REPORT_SCOPE_CHOICES,
+        default="tab",
+        verbose_name="بخش گزارش",
+    )
+    factory = models.ForeignKey(
+        Factory,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="downtime_reports",
+        verbose_name="کارخانه",
+    )
     tab = models.ForeignKey(
         FactoryTab,
         on_delete=models.CASCADE,
+        null=True,
+        blank=True,
         related_name="reports",
         verbose_name="تب",
     )
     name = models.CharField(max_length=100, verbose_name="نام گزارش")
     description = models.TextField(blank=True, verbose_name="توضیحات")
-    is_default = models.BooleanField(default=False, verbose_name="پیش‌فرض تب")
+    is_default = models.BooleanField(default=False, verbose_name="پیش‌فرض")
     order = models.PositiveIntegerField(default=0, verbose_name="ترتیب")
     is_active = models.BooleanField(default=True, verbose_name="فعال")
     filters = models.JSONField(
         default=list,
         blank=True,
         verbose_name="فیلترهای مجاز",
-        help_text='زیرمجموعه‌ای از ["line", "contractor", "date_from", "date_to"] — خالی یعنی همه.',
+        help_text='زیرمجموعه‌ای از فیلترهای مجاز — خالی یعنی همه.',
     )
     metrics = models.JSONField(
         default=list,
@@ -705,28 +727,54 @@ class FactoryTabReport(models.Model):
         ordering = ["tab", "order", "id"]
 
     def __str__(self):
-        return f"{self.tab.name} - {self.name}"
+        if self.scope == "downtime":
+            fname = self.factory.name if self.factory_id else "—"
+            return f"توقفات {fname} - {self.name}"
+        tname = self.tab.name if self.tab_id else "—"
+        return f"{tname} - {self.name}"
+
+    @property
+    def effective_tab(self):
+        if self.scope == "downtime":
+            from .tab_reports import build_downtime_tab_proxy
+
+            return build_downtime_tab_proxy(self.factory)
+        return self.tab
 
     def clean(self):
         super().clean()
         from .tab_reports import (
+            ALLOWED_DOWNTIME_FILTERS,
             ALLOWED_REPORT_FILTERS,
             normalize_report_filters,
             validate_report_metrics,
         )
 
+        if self.scope == "downtime":
+            if not self.factory_id:
+                raise ValidationError({"factory": "برای گزارش توقفات، انتخاب کارخانه الزامی است."})
+            self.tab = None
+            allowed_filters = ALLOWED_DOWNTIME_FILTERS
+        else:
+            if not self.tab_id:
+                raise ValidationError({"tab": "انتخاب تب برای گزارش الزامی است."})
+            if not self.factory_id and self.tab_id:
+                self.factory = self.tab.factory
+            allowed_filters = ALLOWED_REPORT_FILTERS
+
         if self.filters is None:
             self.filters = []
         if not isinstance(self.filters, list) or any(
-            f not in ALLOWED_REPORT_FILTERS for f in self.filters
+            f not in allowed_filters for f in self.filters
         ):
             raise ValidationError(
-                {"filters": f"فیلترها باید زیرمجموعه‌ای از {list(ALLOWED_REPORT_FILTERS)} باشند."}
+                {"filters": f"فیلترها باید زیرمجموعه‌ای از {list(allowed_filters)} باشند."}
             )
-        self.filters = normalize_report_filters(self.filters)
-        if self.tab_id:
+        self.filters = normalize_report_filters(self.filters, allowed=allowed_filters)
+        etab = self.effective_tab
+        if etab is not None:
             try:
-                self.metrics = validate_report_metrics(self.tab, self.metrics or [])
+                self.metrics = validate_report_metrics(etab, self.metrics or [])
             except ValueError as e:
                 raise ValidationError({"metrics": str(e)})
 
@@ -763,17 +811,19 @@ class FactoryTabWidget(models.Model):
         super().clean()
         if self.config is None:
             self.config = {}
-        if self.report_id and self.report.tab_id:
-            from .tab_reports import validate_widget_config
+        if self.report_id:
+            etab = self.report.effective_tab
+            if etab is not None:
+                from .tab_reports import validate_widget_config
 
-            metrics = self.report.metrics or []
-            metric_keys = [m.get("key") for m in metrics if isinstance(m, dict)]
-            try:
-                self.config = validate_widget_config(
-                    self.report.tab,
-                    self.widget_type,
-                    self.config or {},
-                    metric_keys=metric_keys,
-                )
-            except ValueError as e:
-                raise ValidationError({"config": str(e)})
+                metrics = self.report.metrics or []
+                metric_keys = [m.get("key") for m in metrics if isinstance(m, dict)]
+                try:
+                    self.config = validate_widget_config(
+                        etab,
+                        self.widget_type,
+                        self.config or {},
+                        metric_keys=metric_keys,
+                    )
+                except ValueError as e:
+                    raise ValidationError({"config": str(e)})

@@ -10,7 +10,9 @@ from .models import ActivityLog, UserProfile
 from .serializers import UserProfileSerializer, LoginSerializer, ActivityLogSerializer, ManageUserSerializer
 from .permissions import (
     HasPermission, role_permission_matrix, save_role_permission_matrix,
-    ALL_PERMISSIONS, PERMISSIONS_CATALOG, require_permission,
+    ALL_PERMISSIONS, PERMISSIONS_CATALOG, RESTRICTED_FROM_LOW_ROLES,
+    ROLE_OPERATOR, ROLE_VIEWER, all_permission_codes, permissions_catalog,
+    require_permission, restricted_codes_for_low_roles,
 )
 from .services import log_activity, ensure_profile, get_user_factory
 from core.pagination import StandardPagination
@@ -274,10 +276,15 @@ def user_delete_view(request, uid):
 @require_permission('roles.view')
 def roles_view(request):
     matrix = role_permission_matrix()
+    restricted_list = sorted(restricted_codes_for_low_roles())
     return Response({
         'roles': [{'value': v, 'label': l} for v, l in UserProfile.role.field.choices],
-        'permissions': PERMISSIONS_CATALOG,
+        'permissions': permissions_catalog(),
         'matrix': matrix,
+        'restricted_by_role': {
+            ROLE_OPERATOR: restricted_list,
+            ROLE_VIEWER: restricted_list,
+        },
     })
 
 
@@ -289,9 +296,10 @@ def roles_update_view(request):
     enabled = request.data.get('enabled') or []
     if role not in dict(UserProfile.role.field.choices):
         return Response({'detail': 'نقش نامعتبر است.'}, status=status.HTTP_400_BAD_REQUEST)
-    invalid = set(enabled) - set(ALL_PERMISSIONS)
+    valid = set(all_permission_codes())
+    invalid = set(enabled) - valid
     if invalid:
-        return Response({'detail': f'دسترسی نامعتبر: {", ".join(invalid)}'}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({'detail': f'دسترسی نامعتبر: {", ".join(sorted(invalid))}'}, status=status.HTTP_400_BAD_REQUEST)
     matrix = save_role_permission_matrix(role, enabled)
     log_activity(request.user, 'update', 'دسترسی نقش', role, request, 'به‌روزرسانی ماتریس دسترسی نقش')
     return Response({'role': role, 'matrix': matrix})

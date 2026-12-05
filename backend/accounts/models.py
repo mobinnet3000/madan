@@ -46,7 +46,7 @@ class UserProfile(models.Model):
 class RolePermissionConfig(models.Model):
     """تعریف دسترسی‌های هر نقش (ماتریس نقش × دسترسی)."""
     role = models.CharField(max_length=20, choices=ROLE_CHOICES, verbose_name='نقش')
-    permission = models.CharField(max_length=40, verbose_name='کد دسترسی')
+    permission = models.CharField(max_length=80, verbose_name='کد دسترسی')
     enabled = models.BooleanField(default=True, verbose_name='فعال')
 
     class Meta:

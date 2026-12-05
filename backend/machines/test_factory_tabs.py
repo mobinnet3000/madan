@@ -550,3 +550,113 @@ class FactoryTabModesAndConditionsTests(FactoryFixtureMixin, TestCase):
         self.assertEqual(rec_line2.data["outputs"]["total"], 100.0)
         self.assertEqual(rec_line2.data["outputs"]["line2_bonus"], 40.0)
 
+
+class TabRecordSearchTests(FactoryFixtureMixin, TestCase):
+    def _seed(self):
+        tab_r = self.client.post(
+            "/api/factory-tabs/",
+            {
+                "key": "search-tab",
+                "name": "تب جستجو",
+                "factory": self.fac1.id,
+                "record_type": "daily",
+                "line_mode": "required",
+                "contractor_mode": "optional",
+                "hour_mode": "optional",
+                "inputs": [
+                    {"key": "device", "name": "دستگاه", "input_type": "select", "options": ["هیدروکن", "سنگ‌شکن فکی", "سرند"]},
+                    {"key": "stop_h", "name": "توقف", "input_type": "number", "required": True},
+                    {"key": "remark", "name": "شرح", "input_type": "text", "required": False},
+                ],
+                "outputs": [
+                    {"key": "stop_min", "name": "دقیقه توقف", "formula": "stop_h * 60"},
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(tab_r.status_code, 201, tab_r.content)
+        tid = tab_r.data["id"]
+
+        rows = [
+            # 2026-04-01 == 1405/01/12 فروردین
+            ("2026-04-01", "08:00", self.line1, self.c1, "هیدروکن", 4.5, "تعویض منتل", "توقف اضطراری"),
+            ("2026-04-02", "14:00", self.line1, self.c2, "سنگ‌شکن فکی", 8.0, "گرفتگی فک", "شیفت عصر"),
+            ("2026-04-03", "22:00", self.line2, self.c2, "سرند", 1.5, "توری پاره شد", "تعویض توری"),
+        ]
+        for dt, hr, ln, ctr, dev, st, rem, note in rows:
+            rr = self.client.post(
+                "/api/factory-tab-records/",
+                {
+                    "tab": tid,
+                    "line_id": ln.id,
+                    "contractor_id": ctr.id,
+                    "date_from": dt,
+                    "date_to": dt,
+                    "hour": hr,
+                    "inputs": {"device": dev, "stop_h": st, "remark": rem},
+                    "note": note,
+                },
+                format="json",
+            )
+            self.assertEqual(rr.status_code, 201, rr.content)
+        return tid
+
+    def test_persian_json_arabic_norm_and_no_key_false_positives(self):
+        tid = self._seed()
+        # متن فارسی داخل JSONField + نرمال‌سازی حروف عربی ي/ك
+        r1 = self.client.get(f"/api/factory-tab-records/?tab={tid}&compact=1&search=هیدروکن")
+        self.assertEqual(r1.status_code, 200)
+        self.assertEqual(r1.data["count"], 1)
+        self.assertEqual(r1.data["results"][0]["inputs"]["device"], "هیدروکن")
+
+        r2 = self.client.get(f"/api/factory-tab-records/?tab={tid}&compact=1&search=هيدروكن")
+        self.assertEqual(r2.data["count"], 1)
+
+        # کلید JSON نباید باعث تطبیق اشتباه شود
+        r_key = self.client.get(f"/api/factory-tab-records/?tab={tid}&compact=1&search=stop_min")
+        self.assertEqual(r_key.data["count"], 0)
+
+    def test_jalali_date_multi_word_numeric_and_field_search(self):
+        tid = self._seed()
+        # تاریخ شمسی با ارقام فارسی و نام ماه
+        rj = self.client.get(f"/api/factory-tab-records/?tab={tid}&compact=1&search=۱۴۰۵/۰۱/۱۲")
+        self.assertEqual(rj.data["count"], 1)
+        self.assertEqual(rj.data["results"][0]["inputs"]["device"], "هیدروکن")
+
+        rm = self.client.get(f"/api/factory-tab-records/?tab={tid}&compact=1&search=فروردین")
+        self.assertEqual(rm.data["count"], 3)
+
+        # چند کلمه هم‌زمان + عبارت داخل گیومه
+        rmw = self.client.get(f'/api/factory-tab-records/?tab={tid}&compact=1&search=فکی "خط ۱"')
+        self.assertEqual(rmw.data["count"], 1)
+
+        # عملگر عددی + پیشوند فیلد
+        rnum = self.client.get(f"/api/factory-tab-records/?tab={tid}&compact=1&search=توقف>5")
+        self.assertEqual(rnum.data["count"], 1)
+        self.assertEqual(rnum.data["results"][0]["inputs"]["device"], "سنگ‌شکن فکی")
+
+        rrng = self.client.get(f"/api/factory-tab-records/?tab={tid}&compact=1&search=4..9")
+        self.assertEqual(rrng.data["count"], 2)
+
+        # search_field اختصاصی
+        rsf = self.client.get(f"/api/factory-tab-records/?tab={tid}&compact=1&search=توری&search_field=in.remark")
+        self.assertEqual(rsf.data["count"], 1)
+        rsf_miss = self.client.get(f"/api/factory-tab-records/?tab={tid}&compact=1&search=توری&search_field=meta.line")
+        self.assertEqual(rsf_miss.data["count"], 0)
+
+    def test_search_across_daily_summary_and_standard_list(self):
+        tid = self._seed()
+        ds = self.client.get(f"/api/factory-tab-records/daily-summary/?tab={tid}&search=هیدروکن")
+        self.assertEqual(ds.status_code, 200)
+        self.assertEqual(ds.data["total_records"], 1)
+        self.assertEqual(len(ds.data["results"]), 1)
+
+        std = self.client.get(f"/api/factory-tab-records/?tab={tid}&search=منتل")
+        self.assertEqual(std.status_code, 200)
+        self.assertEqual(std.data["count"], 1)
+
+        pday = self.client.get(f"/api/factory-tab-records/?tab={tid}&paginate_by=day&search=توری")
+        self.assertEqual(pday.status_code, 200)
+        self.assertEqual(pday.data["total_records"], 1)
+
+

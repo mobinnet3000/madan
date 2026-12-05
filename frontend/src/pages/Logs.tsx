@@ -1,13 +1,39 @@
-import { Fragment, useMemo, useState } from 'react'
-import { Plus, Pencil, Trash2, Filter, X, ClipboardList, Layers, Search, ArrowUpDown, Download, FileText, FileSpreadsheet, FileJson, Globe, ChevronDown, ChevronUp, Calendar, Sparkles, Clock, Activity, BarChart3, TableProperties } from 'lucide-react'
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
+import {
+  Plus, Pencil, Trash2, Filter, X, ClipboardList, Layers, Search, ArrowUpDown,
+  Download, FileText, FileSpreadsheet, FileJson, ChevronDown, ChevronUp, Calendar,
+  Sparkles, Clock, Activity, BarChart3, TableProperties, LayoutDashboard, Settings2,
+  SlidersHorizontal, Table2, LayoutList, HelpCircle, Loader2,
+} from 'lucide-react'
 import DowntimeReportPanel from '../components/downtime/DowntimeReportPanel'
 import BulkDowntimeModal from '../components/downtime/BulkDowntimeModal'
+import DowntimeViewSettingsModal, {
+  DEFAULT_DOWNTIME_VIEW_SETTINGS,
+  DOWNTIME_AGG_LABEL,
+  loadDowntimeViewSettings,
+  saveDowntimeViewSettings,
+  type DowntimeAggMode,
+  type DowntimeColumnKey,
+  type DowntimeViewSettings,
+} from '../components/downtime/DowntimeViewSettingsModal'
+import DowntimeSettingsPanel from '../components/downtime/DowntimeSettingsPanel'
+import TabReportPanel from '../components/factoryTabs/TabReportPanel'
+import ReportBuilderPanel from '../components/factoryTabs/ReportBuilderPanel'
+import HighlightText from '../components/ui/HighlightText'
 import { useFactory } from '../store/FactoryContext'
 import { useAuth } from '../store/AuthContext'
 import { hasPerm } from '../constants'
 import { addReportHistoryEntry } from '../features/reportHistory'
 import { createLog, updateLog, deleteLog } from '../api/logs'
-import type { DeviceLog, DeviceLogPayload, Shift } from '../types'
+import { getDowntimeReportSchema, getFactoryTabReports, runFactoryTabReport } from '../api/factoryTabs'
+import type {
+  DeviceLog,
+  DeviceLogPayload,
+  FactoryTabBrief,
+  FactoryTabReport,
+  FactoryTabReportRun,
+  Shift,
+} from '../types'
 import { useToast } from '../components/ui/Toast'
 import { ErrorBanner, EmptyState, TableSkeleton } from '../components/ui/States'
 import Modal from '../components/ui/Modal'
@@ -17,6 +43,7 @@ import { formatDate, formatDateWithWeekday, formatNumber, todayISO, shiftHours, 
 import { useReportState } from '../features/reports/useReportState'
 import { PRESETS } from '../features/reports/reportFilters'
 import { buildDowntimeReport } from '../templates/pdf/reports/downtimeReport'
+import { buildTabReportPdf } from '../templates/pdf/reports/tabReport'
 import { buildPdfHtml } from '../utils/pdf/renderer'
 import { htmlToPdf } from '../utils/pdf/printer'
 import { exportData } from '../utils/exports'
@@ -26,6 +53,8 @@ type RowState = { device: string; failure_cause: string; downtime_hours: string;
 type FormState = { line: string; shift: string; date: string; rows: RowState[] }
 const emptyRow: RowState = { device: '', failure_cause: '', downtime_hours: '0:00', failure_description: '', repair_description: '' }
 const emptyForm: FormState = { line: '', shift: '', date: todayISO(), rows: [{ ...emptyRow }] }
+
+const AGG_CYCLE: DowntimeAggMode[] = ['sum', 'avg', 'max', 'min']
 
 function LogForm({ form, setForm, editing }: { form: FormState; setForm: (f: FormState) => void; editing: DeviceLog | null }) {
   const { selectedFactory } = useFactory()
@@ -41,8 +70,7 @@ function LogForm({ form, setForm, editing }: { form: FormState; setForm: (f: For
   const setRow = (idx: number, k: keyof RowState, v: string) => {
     let nv = v
     if (k === 'downtime_hours') {
-      const cleaned = v.replace(/[^0-9:۰-۹٠-٩]/g, '')
-      nv = cleaned
+      nv = v.replace(/[^0-9:۰-۹٠-٩]/g, '')
     }
     setForm({ ...form, rows: form.rows.map((r, i) => (i === idx ? { ...r, [k]: nv } : r)) })
   }
@@ -123,12 +151,39 @@ export default function Logs() {
   const { selectedFactory } = useFactory()
   const { user } = useAuth()
   const { notify } = useToast()
-  const canExport = hasPerm(user?.permissions, 'reports.export') || hasPerm(user?.permissions, 'reports.view')
+  const isAdmin = Boolean(user?.is_superuser || user?.role === 'admin')
+  const canExport = hasPerm(user?.permissions, 'reports.export')
   const canCreate = hasPerm(user?.permissions, 'logs.create')
+  const canBulk = hasPerm(user?.permissions, 'logs.bulk')
   const canEdit = hasPerm(user?.permissions, 'logs.edit')
   const canDelete = hasPerm(user?.permissions, 'logs.delete')
-  const report = useReportState({}, 30)
-  const [tab, setTab] = useState<'list' | 'report'>('list')
+  const canManageWidgets = Boolean(
+    isAdmin || hasPerm(user?.permissions, 'factory-tabs.widgets') || hasPerm(user?.permissions, 'factory-tabs.manage'),
+  )
+  const canViewReports = Boolean(
+    isAdmin ||
+      canManageWidgets ||
+      hasPerm(user?.permissions, 'logs.reports') ||
+      hasPerm(user?.permissions, 'reports.view'),
+  )
+  const canViewSettingsTab = Boolean(
+    isAdmin || hasPerm(user?.permissions, 'settings.view') || hasPerm(user?.permissions, 'settings.manage'),
+  )
+  const canViewSettingsModal = Boolean(
+    isAdmin || hasPerm(user?.permissions, 'logs.view_settings') || hasPerm(user?.permissions, 'settings.manage'),
+  )
+
+  const [viewSettings, setViewSettings] = useState<DowntimeViewSettings>(() =>
+    loadDowntimeViewSettings(selectedFactory?.id),
+  )
+  const [viewSettingsOpen, setViewSettingsOpen] = useState(false)
+
+  const report = useReportState(
+    { sortKey: viewSettings.sortKey, sortDir: viewSettings.sortDir },
+    viewSettings.itemsPerPage,
+  )
+
+  const [tab, setTab] = useState<'list' | 'report' | 'widgets' | 'settings'>('list')
   const [modalOpen, setModalOpen] = useState(false)
   const [bulkModalOpen, setBulkModalOpen] = useState(false)
   const [editing, setEditing] = useState<DeviceLog | null>(null)
@@ -137,8 +192,107 @@ export default function Logs() {
   const [confirmId, setConfirmId] = useState<number | null>(null)
   const [exporting, setExporting] = useState<ExportFormat | null>(null)
   const [showExportMenu, setShowExportMenu] = useState(false)
+  const [searchHelpOpen, setSearchHelpOpen] = useState(false)
 
-  const allDevices = useMemo(() => (selectedFactory?.lines ?? []).flatMap((l) => l.devices.map((d) => ({ ...d, lineName: l.name }))), [selectedFactory])
+  // گزارش‌ها و ویجت‌های سفارشی توقفات
+  const [downtimeSchema, setDowntimeSchema] = useState<FactoryTabBrief | null>(null)
+  const [customReports, setCustomReports] = useState<FactoryTabReport[]>([])
+  const [customReportId, setCustomReportId] = useState<string>('__builtin__')
+  const [runData, setRunData] = useState<FactoryTabReportRun | null>(null)
+  const [loadingCustomReport, setLoadingCustomReport] = useState(false)
+
+  useEffect(() => {
+    const loaded = loadDowntimeViewSettings(selectedFactory?.id)
+    setViewSettings(loaded)
+    report.setPageSize(loaded.itemsPerPage)
+  }, [selectedFactory?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const updateViewSettings = useCallback(
+    (updater: (prev: DowntimeViewSettings) => DowntimeViewSettings) => {
+      setViewSettings((prev) => {
+        const next = updater(prev)
+        saveDowntimeViewSettings(selectedFactory?.id, next)
+        if (next.itemsPerPage !== prev.itemsPerPage) {
+          report.setPageSize(next.itemsPerPage)
+        }
+        if (next.sortKey !== prev.sortKey || next.sortDir !== prev.sortDir) {
+          report.setFilters((f) => ({ ...f, sortKey: next.sortKey, sortDir: next.sortDir }))
+        }
+        return next
+      })
+    },
+    [selectedFactory?.id, report],
+  )
+
+  const resetViewSettings = useCallback(() => {
+    const def = { ...DEFAULT_DOWNTIME_VIEW_SETTINGS }
+    saveDowntimeViewSettings(selectedFactory?.id, def)
+    setViewSettings(def)
+    report.setPageSize(def.itemsPerPage)
+    report.setFilters((f) => ({ ...f, sortKey: def.sortKey, sortDir: def.sortDir }))
+    notify('تنظیمات نمایش توقفات به حالت پیش‌فرض بازنشانی شد')
+  }, [selectedFactory?.id, report, notify])
+
+  const loadDowntimeSchemaAndReports = useCallback(() => {
+    if (!selectedFactory?.id) {
+      setDowntimeSchema(null)
+      setCustomReports([])
+      return
+    }
+    getDowntimeReportSchema(selectedFactory.id).then(setDowntimeSchema).catch(() => setDowntimeSchema(null))
+    getFactoryTabReports({ scope: 'downtime', factory: selectedFactory.id, active: 1 })
+      .then((list) => {
+        setCustomReports(list)
+        setCustomReportId((prev) => {
+          if (prev === '__builtin__') {
+            const def = list.find((r) => r.is_default)
+            return def ? String(def.id) : '__builtin__'
+          }
+          if (list.some((r) => String(r.id) === prev)) return prev
+          const def = list.find((r) => r.is_default) ?? list[0]
+          return def ? String(def.id) : '__builtin__'
+        })
+      })
+      .catch(() => setCustomReports([]))
+  }, [selectedFactory?.id])
+
+  useEffect(() => {
+    loadDowntimeSchemaAndReports()
+  }, [loadDowntimeSchemaAndReports])
+
+  const loadCustomReportRun = useCallback(() => {
+    if (!customReportId || customReportId === '__builtin__') {
+      setRunData(null)
+      return
+    }
+    setLoadingCustomReport(true)
+    const params: Record<string, unknown> = {}
+    if (report.filters.line) params.line = report.filters.line
+    if (report.filters.shift) params.shift = report.filters.shift
+    if (report.filters.device) params.device = report.filters.device
+    if (report.filters.failure_cause) params.failure_cause = report.filters.failure_cause
+    if (report.filters.date_from) params.date_from = report.filters.date_from
+    if (report.filters.date_to) params.date_to = report.filters.date_to
+    if (report.debouncedSearch) params.search = report.debouncedSearch
+    if (report.filters.search_field && report.filters.search_field !== 'all') {
+      params.search_field = report.filters.search_field
+    }
+    runFactoryTabReport(Number(customReportId), params)
+      .then(setRunData)
+      .catch((e) => notify(e instanceof Error ? e.message : 'خطا در اجرای گزارش ویجتی', 'error'))
+      .finally(() => setLoadingCustomReport(false))
+  }, [customReportId, report.filters, report.debouncedSearch, notify])
+
+  useEffect(() => {
+    if (tab === 'report' && customReportId !== '__builtin__') {
+      loadCustomReportRun()
+    }
+  }, [tab, customReportId, loadCustomReportRun])
+
+  const allDevices = useMemo(
+    () => (selectedFactory?.lines ?? []).flatMap((l) => l.devices.map((d) => ({ ...d, lineName: l.name }))),
+    [selectedFactory],
+  )
 
   interface ShiftDayGroup {
     key: string
@@ -201,7 +355,7 @@ export default function Logs() {
   }, [report.sorted])
 
   const [groupPage, setGroupPage] = useState(1)
-  const groupPageSize = 25
+  const groupPageSize = viewSettings.itemsPerPage || 25
   const totalGroupPages = Math.max(1, Math.ceil(groupedLogs.length / groupPageSize))
   const paginatedGroups = useMemo(() => {
     const start = (groupPage - 1) * groupPageSize
@@ -209,11 +363,22 @@ export default function Logs() {
   }, [groupedLogs, groupPage, groupPageSize])
 
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({})
-  const toggleGroup = (k: string) => setExpandedGroups((prev) => ({ ...prev, [k]: prev[k] === false ? true : false }))
+  const isGroupExpanded = useCallback(
+    (k: string, idx: number) => {
+      if (expandedGroups[k] !== undefined) return expandedGroups[k]
+      if (report.debouncedSearch) return idx < 5
+      if (viewSettings.defaultExpand === 'all_closed') return false
+      if (viewSettings.defaultExpand === 'first_open') return idx === 0
+      return true
+    },
+    [expandedGroups, report.debouncedSearch, viewSettings.defaultExpand],
+  )
+  const toggleGroup = (k: string, idx: number) =>
+    setExpandedGroups((prev) => ({ ...prev, [k]: !isGroupExpanded(k, idx) }))
   const allGroupsExpanded = useMemo(() => {
     if (paginatedGroups.length === 0) return false
-    return paginatedGroups.every((g) => expandedGroups[g.key] !== false)
-  }, [paginatedGroups, expandedGroups])
+    return paginatedGroups.every((g, idx) => isGroupExpanded(g.key, idx))
+  }, [paginatedGroups, isGroupExpanded])
   const toggleAllGroups = () => {
     const nextVal = !allGroupsExpanded
     const next: Record<string, boolean> = {}
@@ -222,21 +387,48 @@ export default function Logs() {
   }
 
   const stats = useMemo(() => {
-    const totalDown = groupedLogs.reduce((s, g) => s + g.totalDowntime, 0)
-    const totalRun = groupedLogs.reduce((s, g) => s + g.usefulRuntime, 0)
+    const downs = report.sorted.map((r) => r.downtime_hours || 0)
+    const runs = groupedLogs.map((g) => g.usefulRuntime)
+    const effs = groupedLogs.map((g) => g.efficiency)
+    const agg = (vals: number[], mode: DowntimeAggMode) => {
+      if (!vals.length) return 0
+      if (mode === 'sum') return round2(vals.reduce((a, b) => a + b, 0))
+      if (mode === 'avg') return round2(vals.reduce((a, b) => a + b, 0) / vals.length)
+      if (mode === 'max') return round2(Math.max(...vals))
+      return round2(Math.min(...vals))
+    }
+
+    const totalDown = round2(groupedLogs.reduce((s, g) => s + g.totalDowntime, 0))
+    const totalRun = round2(groupedLogs.reduce((s, g) => s + g.usefulRuntime, 0))
     const totalShiftCapacity = groupedLogs.reduce((s, g) => s + g.shiftHours, 0)
     const overallEff = totalShiftCapacity > 0 ? round2((totalRun / totalShiftCapacity) * 100) : null
     const withDown = report.sorted.filter((r) => r.downtime_hours > 0).length
+
     return {
       total: report.sorted.length,
       groupCount: groupedLogs.length,
-      totalDown: round2(totalDown),
-      totalRun: round2(totalRun),
+      totalDown,
+      totalRun,
       overallEff,
       withDown,
       withoutDown: report.sorted.length - withDown,
+      downtimeVal: viewSettings.summaryModes.downtime === 'sum' ? totalDown : agg(downs, viewSettings.summaryModes.downtime),
+      runtimeVal: viewSettings.summaryModes.runtime === 'sum' ? totalRun : agg(runs, viewSettings.summaryModes.runtime),
+      efficiencyVal: viewSettings.summaryModes.efficiency === 'avg' ? (overallEff ?? 0) : agg(effs, viewSettings.summaryModes.efficiency),
     }
-  }, [groupedLogs, report.sorted])
+  }, [groupedLogs, report.sorted, viewSettings.summaryModes])
+
+  const cycleSummaryMode = (key: 'downtime' | 'runtime' | 'efficiency', label: string) => {
+    const cur = viewSettings.summaryModes[key]
+    const next = AGG_CYCLE[(AGG_CYCLE.indexOf(cur) + 1) % AGG_CYCLE.length]
+    updateViewSettings((p) => ({
+      ...p,
+      summaryModes: { ...p.summaryModes, [key]: next },
+    }))
+    notify(`حالت محاسبه «${label}» به «${DOWNTIME_AGG_LABEL[next]}» تغییر یافت`)
+  }
+
+  const colVisible = (k: DowntimeColumnKey) => viewSettings.visibleColumns.includes(k)
 
   const openCreate = () => {
     setEditing(null)
@@ -278,11 +470,15 @@ export default function Logs() {
       if (editing) { await updateLog(editing.id, buildPayload(form.rows[0])); notify('توقف خط تولید با موفقیت ویرایش شد') }
       else { for (const row of form.rows) await createLog(buildPayload(row)); notify(`توقف خط تولید ثبت شد (${form.rows.length} ردیف توقف)`) }
       setModalOpen(false); report.reload()
+      if (tab === 'report' && customReportId !== '__builtin__') loadCustomReportRun()
     } catch (e: unknown) { notify(e instanceof Error ? e.message : 'خطا در ذخیره‌سازی', 'error') } finally { setSaving(false) }
   }
   const confirmDelete = async () => {
     if (confirmId == null) return
-    try { await deleteLog(confirmId); notify('توقف حذف شد'); setConfirmId(null); report.reload() }
+    try {
+      await deleteLog(confirmId); notify('توقف حذف شد'); setConfirmId(null); report.reload()
+      if (tab === 'report' && customReportId !== '__builtin__') loadCustomReportRun()
+    }
     catch (e: unknown) { notify(e instanceof Error ? e.message : 'خطا در حذف', 'error') }
   }
 
@@ -300,32 +496,48 @@ export default function Logs() {
       date_from: report.filters.date_from, date_to: report.filters.date_to, search: report.filters.search, sortKey: report.filters.sortKey, sortDir: report.filters.sortDir,
     }
     try {
+      const excelRows: Record<string, string | number>[] = report.sorted.map((l) => ({
+        'تاریخ': formatDate(l.date),
+        'خط': l.line?.name || '—',
+        'شیفت': l.shift?.name || '—',
+        'دستگاه': l.device ? `${l.device.code ? l.device.code + ' - ' : ''}${l.device.name}` : '—',
+        'علت توقف': l.failure_cause?.title || '—',
+        'توقف': formatHours(l.downtime_hours),
+        'کارکرد': formatHours(l.runtime_hours),
+        'راندمان': l.efficiency != null ? round2(l.efficiency) : '—',
+        'توضیحات': l.failure_description || '—',
+        'اقدامات / تعمیرات': l.repair_description || '—',
+      }))
+
       if (fmt === 'pdf') {
-        const rows = report.sorted.map((l) => ({
-          date: l.date, line: l.line.name, shift: l.shift.name,
-          device: l.device?.name ?? '—', cause: l.failure_cause?.title ?? '—',
-          downtime_hours: l.downtime_hours, runtime_hours: l.runtime_hours, efficiency: l.efficiency != null ? round2(l.efficiency) : 0,
-        }))
-        const opts = buildDowntimeReport({
-          title, factoryName: selectedFactory?.name ?? '', factoryAddress: selectedFactory?.address,
-          dateFrom: report.filters.date_from || '', dateTo: report.filters.date_to || '', rows,
-          chips,
-        })
-        const html = buildPdfHtml(opts)
-        htmlToPdf(html, baseName, { title })
+        if (customReportId !== '__builtin__' && downtimeSchema && runData) {
+          const opts = buildTabReportPdf({
+            title,
+            factoryName: selectedFactory?.name ?? '',
+            factoryAddress: selectedFactory?.address,
+            dateFrom: report.filters.date_from || '',
+            dateTo: report.filters.date_to || '',
+            tab: downtimeSchema,
+            run: runData,
+            detailRows: excelRows,
+            chips,
+          })
+          htmlToPdf(buildPdfHtml(opts), baseName, { title })
+        } else {
+          const rows = report.sorted.map((l) => ({
+            date: l.date, line: l.line.name, shift: l.shift.name,
+            device: l.device?.name ?? '—', cause: l.failure_cause?.title ?? '—',
+            downtime_hours: l.downtime_hours, runtime_hours: l.runtime_hours, efficiency: l.efficiency != null ? round2(l.efficiency) : 0,
+          }))
+          const opts = buildDowntimeReport({
+            title, factoryName: selectedFactory?.name ?? '', factoryAddress: selectedFactory?.address,
+            dateFrom: report.filters.date_from || '', dateTo: report.filters.date_to || '', rows,
+            chips,
+          })
+          htmlToPdf(buildPdfHtml(opts), baseName, { title })
+        }
       } else {
-        const rows: Record<string, string | number>[] = report.sorted.map((l) => ({
-          'تاریخ': formatDate(l.date),
-          'خط': l.line?.name || '—',
-          'شیفت': l.shift?.name || '—',
-          'دستگاه': l.device ? `${l.device.code ? l.device.code + ' - ' : ''}${l.device.name}` : '—',
-          'علت توقف': l.failure_cause?.title || '—',
-          'توقف': formatHours(l.downtime_hours),
-          'کارکرد': formatHours(l.runtime_hours),
-          'راندمان': l.efficiency != null ? round2(l.efficiency) : '—',
-          'توضیحات': l.failure_description || '—',
-        }))
-        await exportData(rows, { fileName: baseName, title, factoryName: selectedFactory?.name ?? '', dateFrom: report.filters.date_from || undefined, dateTo: report.filters.date_to || undefined, format: fmt })
+        await exportData(excelRows, { fileName: baseName, title, factoryName: selectedFactory?.name ?? '', dateFrom: report.filters.date_from || undefined, dateTo: report.filters.date_to || undefined, format: fmt })
       }
       addReportHistoryEntry({
         kind: 'downtime', factoryName: selectedFactory?.name, fileName: `${baseName}.${fmt}`, title, format: fmt,
@@ -374,7 +586,7 @@ export default function Logs() {
               <div className="mt-2.5 flex flex-wrap items-center gap-2">
                 <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-0.5 text-xs font-bold text-white ring-1 ring-white/15">
                   <Activity className="h-3 w-3 text-[#efa73f]" />
-                  {formatNumber(stats.total)} رویداد توقف
+                  {formatNumber(stats.total)} رویداد توقف ({formatNumber(stats.groupCount)} شیفت)
                 </span>
                 <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/20 px-2.5 py-0.5 text-xs font-bold text-rose-300 ring-1 ring-rose-500/30" dir="ltr">
                   <Clock className="h-3 w-3" />
@@ -397,7 +609,7 @@ export default function Logs() {
               </button>
               {showExportMenu && (
                 <div className="absolute left-0 z-20 mt-2 w-60 overflow-hidden rounded-2xl border border-[#e4ddd2] bg-white p-1.5 shadow-modal text-[#0f1821] dark:border-slate-700 dark:bg-slate-900 dark:text-white">
-                  <div className="px-3 py-2 text-[11px] font-bold text-slate-400">خروجی حرفه‌ای — همین دیتاست</div>
+                  <div className="px-3 py-2 text-[11px] font-bold text-slate-400">خروجی حرفه‌ای — همین فیلتر</div>
                   <button onClick={() => handleExport('pdf')} className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold hover:bg-slate-50 dark:hover:bg-slate-800">
                     <FileText className="h-4 w-4 text-[#c92127]" /> PDF صنعتی
                   </button>
@@ -414,25 +626,30 @@ export default function Logs() {
               )}
               {showExportMenu && <button className="fixed inset-0 z-10" aria-hidden onClick={() => setShowExportMenu(false)} tabIndex={-1} />}
             </div>
-            {canCreate && (
+            {tab === 'list' && (canCreate || canBulk) && (
               <div className="flex items-center gap-2">
-                <button
-                  className="btn-secondary !h-9 !px-3.5 !text-xs font-bold shadow-sm"
-                  onClick={() => setBulkModalOpen(true)}
-                  title="ورود گروهی چندین توقف، بارگذاری اکسل یا مقادیر ثابت"
-                >
-                  <TableProperties className="h-4 w-4" />
-                  <span>ثبت گروهی توقفات</span>
-                </button>
-                <button className="btn-primary !h-9 !px-4 !text-xs font-bold shadow-brand-glow" onClick={openCreate}>
-                  <Plus className="h-4 w-4" /> ثبت توقف جدید
-                </button>
+                {canBulk && (
+                  <button
+                    className="btn-secondary !h-9 !px-3.5 !text-xs font-bold shadow-sm"
+                    onClick={() => setBulkModalOpen(true)}
+                    title="ورود گروهی چندین توقف، بارگذاری اکسل یا مقادیر ثابت"
+                  >
+                    <TableProperties className="h-4 w-4" />
+                    <span>ثبت گروهی توقفات</span>
+                  </button>
+                )}
+                {canCreate && (
+                  <button className="btn-primary !h-9 !px-4 !text-xs font-bold shadow-brand-glow" onClick={openCreate}>
+                    <Plus className="h-4 w-4" /> ثبت توقف جدید
+                  </button>
+                )}
               </div>
             )}
           </div>
         </div>
       </div>
 
+      {/* ۴ سربرگ کامل هم‌تراز با تب‌های کارخانه */}
       <div className="flex gap-1.5 rounded-2xl bg-[#ede7de]/70 p-1.5 dark:bg-slate-800">
         <button
           onClick={() => setTab('list')}
@@ -442,321 +659,819 @@ export default function Logs() {
               : 'text-slate-600 hover:text-[#0f1821] dark:text-slate-400'
           }`}
         >
-          <ClipboardList className="h-4 w-4 text-[#c92127]" /> لیست رخدادهای توقف
+          <ClipboardList className="h-4 w-4 text-[#c92127]" /> ثبت و لیست رخدادهای توقف
         </button>
-        <button
-          onClick={() => setTab('report')}
-          className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-bold transition-all ${
-            tab === 'report'
-              ? 'bg-white text-[#0f1821] shadow-sm dark:bg-slate-700 dark:text-white'
-              : 'text-slate-600 hover:text-[#0f1821] dark:text-slate-400'
-          }`}
-        >
-          <BarChart3 className="h-4 w-4 text-[#efa73f]" /> گزارش‌ها و نمودارهای تحلیلی
-        </button>
+        {canViewReports && (
+          <button
+            onClick={() => setTab('report')}
+            className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-bold transition-all ${
+              tab === 'report'
+                ? 'bg-white text-[#0f1821] shadow-sm dark:bg-slate-700 dark:text-white'
+                : 'text-slate-600 hover:text-[#0f1821] dark:text-slate-400'
+            }`}
+          >
+            <BarChart3 className="h-4 w-4 text-[#efa73f]" /> گزارش و نمودار تحلیلی
+          </button>
+        )}
+        {canManageWidgets && (
+          <button
+            onClick={() => setTab('widgets')}
+            className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-bold transition-all ${
+              tab === 'widgets'
+                ? 'bg-white text-[#0f1821] shadow-sm dark:bg-slate-700 dark:text-white'
+                : 'text-slate-600 hover:text-[#0f1821] dark:text-slate-400'
+            }`}
+          >
+            <LayoutDashboard className="h-4 w-4 text-[#efa73f]" /> طراحی گزارش و ویجت‌ها
+          </button>
+        )}
+        {canViewSettingsTab && (
+          <button
+            onClick={() => setTab('settings')}
+            className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-bold transition-all ${
+              tab === 'settings'
+                ? 'bg-white text-[#0f1821] shadow-sm dark:bg-slate-700 dark:text-white'
+                : 'text-slate-600 hover:text-[#0f1821] dark:text-slate-400'
+            }`}
+          >
+            <Settings2 className="h-4 w-4 text-[#efa73f]" /> تنظیمات توقفات و علل خرابی
+          </button>
+        )}
       </div>
 
-      {tab === 'report' ? (
-        <DowntimeReportPanel records={report.sorted} />
+      {tab === 'widgets' && canManageWidgets ? (
+        <ReportBuilderPanel
+          tab={downtimeSchema}
+          scope="downtime"
+          factoryId={selectedFactory?.id}
+          onReportsChanged={loadDowntimeSchemaAndReports}
+        />
+      ) : tab === 'settings' && canViewSettingsTab ? (
+        <div className="space-y-4">
+          {canManageWidgets && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-brand-200 bg-brand-50/60 p-3 text-xs text-brand-900 dark:border-brand-900/50 dark:bg-brand-950/20 dark:text-brand-200">
+              <div className="flex items-center gap-2">
+                <LayoutDashboard className="h-4 w-4 text-brand-600 dark:text-brand-400" />
+                <span>قصد ساخت فلوشیت توقفات، لیست فیلتر اکسلی، KPI یا نمودار برای توقفات را دارید؟</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTab('widgets')}
+                className="btn-primary !h-7 !px-3 text-xs font-bold flex items-center gap-1"
+              >
+                <span>رفتن به طراحی گزارش و ویجت‌ها</span>
+                <ChevronDown className="h-3.5 w-3.5 -rotate-90" />
+              </button>
+            </div>
+          )}
+          <DowntimeSettingsPanel
+            onOpenViewSettings={() => setViewSettingsOpen(true)}
+            onResetViewSettings={resetViewSettings}
+          />
+        </div>
       ) : (
         <>
-      {report.error && <ErrorBanner message={report.error} onRetry={report.reload} />}
+          {/* کارت فیلترها (مشترک بین لیست و گزارش) */}
+          <div className="rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+            <div className="border-b border-slate-100 px-4 py-3 dark:border-slate-800">
+              <div className="flex flex-col gap-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-700 dark:text-slate-200"><Filter className="h-4 w-4 text-slate-400" /> فیلترها</span>
+                  <span className="hidden h-4 w-px bg-slate-200 dark:bg-slate-700 sm:block" />
+                  <div className="ml-auto flex shrink-0 items-center gap-1.5">
+                    <span className="hidden whitespace-nowrap text-xs leading-9 text-slate-500 dark:text-slate-400 sm:inline">مرتب‌سازی:</span>
+                    <select className="input !h-9 !w-[126px] !rounded-xl !py-0 leading-9 !text-sm" value={report.filters.sortKey} onChange={(e) => report.setSort(e.target.value as never)}><option value="date">تاریخ</option><option value="downtime">توقف</option><option value="runtime">کارکرد</option><option value="line">خط</option><option value="efficiency">راندمان</option></select>
+                    <button className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300" onClick={() => report.setFilter('sortDir', report.filters.sortDir === 'asc' ? 'desc' : 'asc')} title={report.filters.sortDir === 'asc' ? 'صعودی' : 'نزولی'}><ArrowUpDown className="h-4 w-4" /></button>
+                  </div>
+                  {(isFiltered || report.filters.search) && <button className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100 dark:border-rose-900/40 dark:bg-rose-950/30 dark:text-rose-300" onClick={report.clearFilters}><X className="h-3.5 w-3.5" /> پاک کردن همه</button>}
+                </div>
 
-      <div className="rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
-        <div className="border-b border-slate-100 px-4 py-3 dark:border-slate-800">
-          <div className="flex flex-col gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-700 dark:text-slate-200"><Filter className="h-4 w-4 text-slate-400" /> فیلترها</span>
-              <span className="hidden h-4 w-px bg-slate-200 dark:bg-slate-700 sm:block" />
-              <div className="relative min-w-[180px] flex-1 max-w-[420px]">
-                <Search className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                <input className="input !h-9 !rounded-xl !py-0 pr-9 leading-9 !text-sm" placeholder="جستجو: خط، دستگاه، علت، توضیحات..." value={report.filters.search} onChange={(e) => report.setSearch(e.target.value)} />
-                {report.filters.search && <button onClick={() => report.setSearch('')} className="absolute left-1.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"><X className="h-3.5 w-3.5" /></button>}
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+                  <select className="input !h-9 !rounded-xl !py-0 leading-9 !text-sm" value={report.filters.line ?? ''} onChange={(e) => report.setFilter('line', e.target.value)}><option value="">همه خطوط</option>{selectedFactory?.lines.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select>
+                  <select className="input !h-9 !rounded-xl !py-0 leading-9 !text-sm" value={report.filters.shift ?? ''} onChange={(e) => report.setFilter('shift', e.target.value)}><option value="">همه شیفت‌ها</option>{selectedFactory?.shifts.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
+                  <select className="input !h-9 !rounded-xl !py-0 leading-9 !text-sm" value={report.filters.device ?? ''} onChange={(e) => report.setFilter('device', e.target.value)}><option value="">همه دستگاه‌ها</option>{allDevices.map((d) => <option key={d.id} value={String(d.id)}>{d.code ? `${d.code} - ${d.name}` : d.name} · {d.lineName}</option>)}</select>
+                  <select className="input !h-9 !rounded-xl !py-0 leading-9 !text-sm" value={report.filters.failure_cause ?? ''} onChange={(e) => report.setFilter('failure_cause', e.target.value)}><option value="">همه علل</option>{selectedFactory?.failure_reasons.map((f) => <option key={f.id} value={String(f.id)}>{f.title}</option>)}</select>
+                  <div className="flex items-center gap-1"><span className="shrink-0 whitespace-nowrap text-xs leading-9 text-slate-500">از</span><JalaliDateInput value={report.filters.date_from} onChange={(iso) => report.setFilter('date_from', iso)} /></div>
+                  <div className="flex items-center gap-1"><span className="shrink-0 whitespace-nowrap text-xs leading-9 text-slate-500">تا</span><JalaliDateInput value={report.filters.date_to} onChange={(iso) => report.setFilter('date_to', iso)} /></div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {PRESETS.map((p) => {
+                    const isAll = p.key === 'all'
+                    const active = isAll ? activePreset === 'all' : false
+                    return <button key={p.key} onClick={() => report.applyPreset(p.key)} className={`rounded-full border px-3 py-1.5 text-xs font-medium transition ${active ? 'border-slate-900 bg-slate-900 text-white dark:border-white dark:bg-white dark:text-slate-900' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'}`}>{p.label}</button>
+                  })}
+                  <span className="mr-2 hidden text-xs text-slate-400 dark:text-slate-500 sm:inline">· برای اعمال بازه سریع</span>
+                </div>
+
+                {report.chips.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-3 dark:border-slate-800">
+                    <Sparkles className="h-3.5 w-3.5 text-brand-500" />
+                    {report.chips.map((c, i) => <span key={i} className="inline-flex items-center gap-1.5 rounded-full bg-slate-900 px-3 py-1 text-xs font-medium text-white dark:bg-white dark:text-slate-900">{c.label}: {c.value} <button onClick={c.onRemove} className="rounded-full bg-white/20 p-0.5 hover:bg-white/30 dark:bg-slate-900/10"><X className="h-3 w-3" /></button></span>)}
+                    <span className="text-xs text-slate-500 dark:text-slate-400">{formatNumber(report.totalCount)} رکورد</span>
+                  </div>
+                )}
               </div>
-              <div className="ml-auto flex shrink-0 items-center gap-1.5">
-                <span className="hidden whitespace-nowrap text-xs leading-9 text-slate-500 dark:text-slate-400 sm:inline">مرتب‌سازی:</span>
-                <select className="input !h-9 !w-[126px] !rounded-xl !py-0 leading-9 !text-sm" value={report.filters.sortKey} onChange={(e) => report.setSort(e.target.value as never)}><option value="date">تاریخ</option><option value="downtime">توقف</option><option value="runtime">کارکرد</option><option value="line">خط</option><option value="efficiency">راندمان</option></select>
-                <button className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300" onClick={() => report.setFilter('sortDir', report.filters.sortDir === 'asc' ? 'desc' : 'asc')} title={report.filters.sortDir === 'asc' ? 'صعودی' : 'نزولی'}><ArrowUpDown className="h-4 w-4" /></button>
-              </div>
-              {(isFiltered || report.filters.search) && <button className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100 dark:border-rose-900/40 dark:bg-rose-950/30 dark:text-rose-300" onClick={report.clearFilters}><X className="h-3.5 w-3.5" /> پاک کردن همه</button>}
             </div>
-
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-              <select className="input !h-9 !rounded-xl !py-0 leading-9 !text-sm" value={report.filters.line ?? ''} onChange={(e) => report.setFilter('line', e.target.value)}><option value="">همه خطوط</option>{selectedFactory?.lines.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select>
-              <select className="input !h-9 !rounded-xl !py-0 leading-9 !text-sm" value={report.filters.shift ?? ''} onChange={(e) => report.setFilter('shift', e.target.value)}><option value="">همه شیفت‌ها</option>{selectedFactory?.shifts.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
-              <select className="input !h-9 !rounded-xl !py-0 leading-9 !text-sm" value={report.filters.device ?? ''} onChange={(e) => report.setFilter('device', e.target.value)}><option value="">همه دستگاه‌ها</option>{allDevices.map((d) => <option key={d.id} value={String(d.id)}>{d.code ? `${d.code} - ${d.name}` : d.name} · {d.lineName}</option>)}</select>
-              <select className="input !h-9 !rounded-xl !py-0 leading-9 !text-sm" value={report.filters.failure_cause ?? ''} onChange={(e) => report.setFilter('failure_cause', e.target.value)}><option value="">همه علل</option>{selectedFactory?.failure_reasons.map((f) => <option key={f.id} value={String(f.id)}>{f.title}</option>)}</select>
-              <div className="flex items-center gap-1"><span className="shrink-0 whitespace-nowrap text-xs leading-9 text-slate-500">از</span><JalaliDateInput value={report.filters.date_from} onChange={(iso) => report.setFilter('date_from', iso)} /></div>
-              <div className="flex items-center gap-1"><span className="shrink-0 whitespace-nowrap text-xs leading-9 text-slate-500">تا</span><JalaliDateInput value={report.filters.date_to} onChange={(iso) => report.setFilter('date_to', iso)} /></div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              {PRESETS.map((p) => {
-                const isAll = p.key === 'all'
-                const active = isAll ? activePreset === 'all' : false
-                return <button key={p.key} onClick={() => report.applyPreset(p.key)} className={`rounded-full border px-3 py-1.5 text-xs font-medium transition ${active ? 'border-slate-900 bg-slate-900 text-white dark:border-white dark:bg-white dark:text-slate-900' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'}`}>{p.label}</button>
-              })}
-              <span className="mr-2 hidden text-xs text-slate-400 dark:text-slate-500 sm:inline">· برای اعمال بازه سریع</span>
-            </div>
-
-            {report.chips.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-3 dark:border-slate-800">
-                <Sparkles className="h-3.5 w-3.5 text-brand-500" />
-                {report.chips.map((c, i) => <span key={i} className="inline-flex items-center gap-1.5 rounded-full bg-slate-900 px-3 py-1 text-xs font-medium text-white dark:bg-white dark:text-slate-900">{c.label}: {c.value} <button onClick={c.onRemove} className="rounded-full bg-white/20 p-0.5 hover:bg-white/30 dark:bg-slate-900/10"><X className="h-3 w-3" /></button></span>)}
-                <span className="text-xs text-slate-500 dark:text-slate-400">{formatNumber(report.totalCount)} رکورد</span>
-              </div>
-            )}
-          </div>
-        </div>
-
-        <div className="px-4 py-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span className="text-slate-500 dark:text-slate-400">{report.loading ? 'در حال بارگذاری...' : `${formatNumber(report.totalCount)} رکورد · ${formatNumber(stats.withDown)} با توقف · ${formatNumber(stats.withoutDown)} بدون توقف`}</span>
-          </div>
-        </div>
-      </div>
-
-      {report.loading ? <TableSkeleton columns={7} /> : report.sorted.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50/60 p-10 text-center dark:border-slate-700 dark:bg-slate-900/40">
-          <ClipboardList className="mx-auto h-10 w-10 text-slate-300 dark:text-slate-600" />
-          <div className="mt-3 text-sm font-bold text-slate-700 dark:text-slate-200">توقفی یافت نشد</div>
-          <p className="mx-auto mt-1 max-w-md text-sm leading-6 text-slate-500 dark:text-slate-400">با فیلترهای فعلی رکوردی یافت نشد.</p>
-          <div className="mt-4 flex justify-center gap-2"><button className="btn-ghost" onClick={report.clearFilters}><X className="h-4 w-4" /> پاک کردن فیلترها</button><button className="btn-primary" onClick={openCreate}><Plus className="h-4 w-4" /> ثبت اولین توقف</button></div>
-        </div>
-      ) : (
-        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
-          <div className="flex flex-wrap items-center justify-between border-b border-slate-200 bg-slate-50/70 px-4 py-2.5 text-xs dark:border-slate-800 dark:bg-slate-800/40">
-            <div className="flex items-center gap-2">
-              <Calendar className="h-4 w-4 text-brand-600 dark:text-brand-400" />
-              <span className="font-bold text-slate-800 dark:text-slate-100">
-                گزارش توقفات روزانه (به تفکیک شیفت)
-              </span>
-              <span className="badge bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                {formatNumber(groupedLogs.length)} شیفت روزانه · {formatNumber(report.totalCount)} ردیف خرابی
-              </span>
-            </div>
-            <button
-              type="button"
-              className="btn-ghost !h-7 !px-2.5 text-xs font-semibold text-brand-600 hover:bg-brand-50 dark:text-brand-400 dark:hover:bg-slate-800"
-              onClick={toggleAllGroups}
-            >
-              {allGroupsExpanded ? 'بستن همه شیفت‌ها' : 'باز کردن همه شیفت‌ها'}
-            </button>
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/80 text-right text-xs font-semibold text-slate-500 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-400">
-                  <th className="whitespace-nowrap px-4 py-3">تاریخ (روز)</th>
-                  <th className="whitespace-nowrap px-4 py-3">خط تولید</th>
-                  <th className="whitespace-nowrap px-4 py-3">شیفت</th>
-                  <th className="px-4 py-3">علل و دستگاه‌های خرابی</th>
-                  <th className="whitespace-nowrap px-4 py-3 text-center">کارکرد مفید</th>
-                  <th className="whitespace-nowrap px-4 py-3 text-center">مجموع توقف</th>
-                  <th className="whitespace-nowrap px-4 py-3 text-center">راندمان</th>
-                  <th className="whitespace-nowrap px-4 py-3 text-center">عملیات</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {paginatedGroups.map((g) => {
-                  const isExpanded = expandedGroups[g.key] !== false
-                  const hasDowntime = g.totalDowntime > 0
-                  return (
-                    <Fragment key={g.key}>
-                      {/* ردیف اصلی روز/شیفت */}
-                      <tr
-                        className="group cursor-pointer bg-slate-50/90 font-medium transition hover:bg-brand-50/40 dark:bg-slate-800/80 dark:hover:bg-slate-800"
-                        onClick={() => toggleGroup(g.key)}
+          {tab === 'report' ? (
+            <div className="space-y-3">
+              {/* انتخاب گزارش ویجت‌دار یا گزارش تحلیلی پیش‌فرض */}
+              <div className="card flex flex-wrap items-center justify-between gap-2 p-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-bold text-ink-500 dark:text-slate-400">نمای گزارش:</span>
+                  <button
+                    type="button"
+                    onClick={() => setCustomReportId('__builtin__')}
+                    className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+                      customReportId === '__builtin__'
+                        ? 'bg-brand-50 text-brand-700 ring-1 ring-brand-300 dark:bg-brand-950/40 dark:text-brand-300'
+                        : 'bg-ink-50 text-ink-500 hover:bg-slate-100 dark:bg-slate-800/60 dark:text-slate-400'
+                    }`}
+                  >
+                    تحلیل سریع سیستمی
+                  </button>
+                  {customReports.map((r) => (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() => setCustomReportId(String(r.id))}
+                      className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+                        customReportId === String(r.id)
+                          ? 'bg-brand-50 text-brand-700 ring-1 ring-brand-300 dark:bg-brand-950/40 dark:text-brand-300'
+                          : 'bg-ink-50 text-ink-500 hover:bg-slate-100 dark:bg-slate-800/60 dark:text-slate-400'
+                      }`}
+                    >
+                      {r.name}{r.is_default ? ' (پیش‌فرض)' : ''}
+                    </button>
+                  ))}
+                </div>
+                {canManageWidgets && (
+                  <button
+                    type="button"
+                    onClick={() => setTab('widgets')}
+                    className="btn-secondary !h-8 !px-3 text-xs font-bold flex items-center gap-1.5 shadow-2xs"
+                  >
+                    <Plus className="h-3.5 w-3.5 text-brand-600 dark:text-brand-400" />
+                    <span>افزودن و طراحی ویجت‌ها (فلوشیت، فیلتر اکسل...)</span>
+                  </button>
+                )}
+              </div>
+
+              {customReportId === '__builtin__' ? (
+                <DowntimeReportPanel records={report.sorted} />
+              ) : loadingCustomReport ? (
+                <TableSkeleton columns={6} />
+              ) : runData ? (
+                <TabReportPanel
+                  run={runData}
+                  tab={downtimeSchema}
+                  onManageWidgets={canManageWidgets ? () => setTab('widgets') : undefined}
+                />
+              ) : null}
+            </div>
+          ) : (
+            <>
+              {report.error && <ErrorBanner message={report.error} onRetry={report.reload} />}
+
+              {report.loading && !report.hasLoadedOnce && !report.debouncedSearch && !report.filters.search ? (
+                <TableSkeleton columns={7} />
+              ) : report.sorted.length === 0 && !report.debouncedSearch && !report.filters.search && !report.loading ? (
+                <EmptyState
+                  icon={<ClipboardList className="h-10 w-10" />}
+                  title="توقفی یافت نشد"
+                  description="با فیلترهای فعلی رکوردی یافت نشد."
+                  action={
+                    <div className="mt-3 flex gap-2">
+                      <button className="btn-ghost" onClick={report.clearFilters}><X className="h-4 w-4" /> پاک کردن فیلترها</button>
+                      {canCreate && <button className="btn-primary" onClick={openCreate}><Plus className="h-4 w-4" /> ثبت اولین توقف</button>}
+                    </div>
+                  }
+                />
+              ) : (
+                <div className="space-y-3">
+                  {/* نوار خلاصه آماری قابل کلیک بالای جدول */}
+                  {viewSettings.showTopSummaryBar && (
+                    <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+                      <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 dark:border-slate-700 dark:bg-slate-900">
+                        <div className="text-[11px] font-bold text-slate-500">کل رویدادها / شیفت‌ها</div>
+                        <div className="mt-1 flex items-baseline gap-1.5">
+                          <span className="text-sm font-black text-ink-900 dark:text-white">{formatNumber(stats.total)}</span>
+                          <span className="text-[10px] text-slate-400">({formatNumber(stats.groupCount)} شیفت)</span>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => cycleSummaryMode('downtime', 'مدت توقف')}
+                        title="کلیک برای تغییر حالت محاسبه (مجموع/میانگین/بیشینه/کمینه)"
+                        className="flex flex-col justify-between rounded-2xl border border-rose-200 bg-rose-50/50 px-3.5 py-2.5 text-right transition hover:border-rose-400 dark:border-rose-900/50 dark:bg-rose-950/20"
                       >
-                        <td className="whitespace-nowrap px-4 py-3 font-medium text-slate-800 dark:text-slate-200">
-                          <div className="flex items-center gap-2">
-                            <span className="flex h-6 w-6 items-center justify-center rounded-md bg-white text-slate-600 shadow-xs transition group-hover:bg-brand-100 group-hover:text-brand-700 dark:bg-slate-700 dark:text-slate-200">
-                              {isExpanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
-                            </span>
-                            <div>
-                              <div className="font-bold">{formatDate(g.date)}</div>
-                              <div className="text-[11px] font-normal text-slate-400 dark:text-slate-500">{g.dayOfWeek || ''}</div>
-                            </div>
-                          </div>
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-slate-700 dark:text-slate-300 font-medium">
-                          {g.line.name}
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-slate-600 dark:text-slate-400">
-                          <div>{g.shift.name}</div>
-                          <div className="text-[11px] text-slate-400 dark:text-slate-500">
-                            طول شیفت: {formatHours(g.shiftHours)}
-                          </div>
-                        </td>
-                        <td className="px-4 py-3">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-bold ${
-                              hasDowntime
-                                ? 'bg-rose-50 text-rose-700 ring-1 ring-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:ring-rose-900/50'
-                                : 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300'
-                            }`}>
-                              {hasDowntime ? `${formatNumber(g.records.length)} خرابی` : 'بدون توقف'}
-                            </span>
-                            {g.causes.map((c, i) => (
-                              <span key={i} className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                                {c}
-                              </span>
-                            ))}
-                            {g.devices.length > 0 && (
-                              <span className="text-[11px] text-slate-400">
-                                ({g.devices.slice(0, 2).join('، ')}{g.devices.length > 2 ? '...' : ''})
-                              </span>
-                            )}
-                          </div>
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-center">
-                          <span className="font-extrabold tabular-nums text-emerald-600 dark:text-emerald-400 text-base" dir="ltr">
-                            {formatHours(g.usefulRuntime)}
+                        <div className="flex items-center justify-between gap-1 text-[11px] font-bold text-rose-700 dark:text-rose-300">
+                          <span>مدت توقف</span>
+                          <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] dark:bg-rose-900/60">
+                            {DOWNTIME_AGG_LABEL[viewSettings.summaryModes.downtime]}
                           </span>
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-center">
-                          <span className={hasDowntime ? 'font-extrabold tabular-nums text-rose-600 dark:text-rose-400 text-base' : 'tabular-nums text-slate-300 dark:text-slate-600'} dir="ltr">
-                            {formatHours(g.totalDowntime)}
+                        </div>
+                        <div className="mt-1 text-sm font-black text-rose-600 tabular-nums" dir="ltr">
+                          {formatHours(stats.downtimeVal)}
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => cycleSummaryMode('runtime', 'کارکرد مفید')}
+                        title="کلیک برای تغییر حالت محاسبه"
+                        className="flex flex-col justify-between rounded-2xl border border-emerald-200 bg-emerald-50/50 px-3.5 py-2.5 text-right transition hover:border-emerald-400 dark:border-emerald-900/50 dark:bg-emerald-950/20"
+                      >
+                        <div className="flex items-center justify-between gap-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                          <span>کارکرد مفید</span>
+                          <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] dark:bg-emerald-900/60">
+                            {DOWNTIME_AGG_LABEL[viewSettings.summaryModes.runtime]}
                           </span>
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-center">
-                          <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-black ${
-                            g.efficiency >= 85
-                              ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
-                              : g.efficiency >= 60
-                              ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
-                              : 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300'
-                          }`}>
-                            {formatNumber(g.efficiency, 2)}٪
+                        </div>
+                        <div className="mt-1 text-sm font-black text-emerald-600 tabular-nums" dir="ltr">
+                          {formatHours(stats.runtimeVal)}
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => cycleSummaryMode('efficiency', 'راندمان')}
+                        title="کلیک برای تغییر حالت محاسبه"
+                        className="flex flex-col justify-between rounded-2xl border border-brand-200 bg-white px-3.5 py-2.5 text-right transition hover:border-brand-400 dark:border-slate-700 dark:bg-slate-900"
+                      >
+                        <div className="flex items-center justify-between gap-1 text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                          <span>راندمان زمانی</span>
+                          <span className="rounded bg-brand-100 px-1.5 py-0.5 text-[10px] text-brand-700 dark:bg-brand-950/60 dark:text-brand-300">
+                            {DOWNTIME_AGG_LABEL[viewSettings.summaryModes.efficiency]}
                           </span>
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-center">
+                        </div>
+                        <div className="mt-1 text-sm font-black text-ink-900 dark:text-white">
+                          {formatNumber(stats.efficiencyVal, 2)}٪
+                        </div>
+                      </button>
+
+                      <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 dark:border-slate-700 dark:bg-slate-900">
+                        <div className="text-[11px] font-bold text-slate-500">با توقف / بدون توقف</div>
+                        <div className="mt-1 flex items-center gap-2 text-xs font-bold">
+                          <span className="text-rose-600">{formatNumber(stats.withDown)} با توقف</span>
+                          <span className="text-slate-300">•</span>
+                          <span className="text-emerald-600">{formatNumber(stats.withoutDown)} عادی</span>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* بدنه اصلی جدول و نوار ابزار جستجو (همیشه مانت‌شده) */}
+                  <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/70 px-4 py-2.5 text-xs dark:border-slate-800 dark:bg-slate-800/40">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {/* سوییچر سریع حالت نمایش */}
+                        <div className="inline-flex rounded-xl bg-slate-200/70 p-0.5 dark:bg-slate-800">
                           <button
                             type="button"
-                            className="text-xs font-semibold text-brand-600 hover:underline dark:text-brand-400"
-                            onClick={(e) => { e.stopPropagation(); toggleGroup(g.key) }}
+                            onClick={() => updateViewSettings((p) => ({ ...p, viewMode: 'grouped' }))}
+                            className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                              viewSettings.viewMode === 'grouped'
+                                ? 'bg-white text-brand-700 shadow-2xs dark:bg-slate-700 dark:text-brand-300'
+                                : 'text-slate-600 hover:text-slate-900 dark:text-slate-400'
+                            }`}
                           >
-                            {isExpanded ? 'بستن جزئیات' : 'مشاهده خرابیا'}
+                            <LayoutList className="h-3.5 w-3.5" />
+                            <span>روزانه (شیفت)</span>
                           </button>
-                        </td>
-                      </tr>
+                          <button
+                            type="button"
+                            onClick={() => updateViewSettings((p) => ({ ...p, viewMode: 'flat' }))}
+                            className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                              viewSettings.viewMode === 'flat'
+                                ? 'bg-white text-brand-700 shadow-2xs dark:bg-slate-700 dark:text-brand-300'
+                                : 'text-slate-600 hover:text-slate-900 dark:text-slate-400'
+                            }`}
+                          >
+                            <Table2 className="h-3.5 w-3.5" />
+                            <span>جدول کامل</span>
+                          </button>
+                        </div>
 
-                      {/* لیست خرابی‌های بازشونده این روز/شیفت */}
-                      {isExpanded && (
-                        <tr className="bg-slate-50/50 dark:bg-slate-900/50">
-                          <td colSpan={8} className="p-0">
-                            <div className="border-t border-b border-slate-200/80 bg-white/60 p-4 dark:border-slate-800 dark:bg-slate-900/40">
-                              <div className="mb-2.5 flex items-center justify-between">
-                                <div className="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-300">
-                                  <Layers className="h-3.5 w-3.5 text-brand-600" />
-                                  <span>لیست خرابی‌ها و توقف‌های ثبت‌شده ({formatNumber(g.records.length)} مورد)</span>
-                                </div>
-                                {canCreate && (
+                        <span className="badge bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                          {viewSettings.viewMode === 'grouped'
+                            ? `${formatNumber(groupedLogs.length)} شیفت • ${formatNumber(report.totalCount)} ردیف`
+                            : `${formatNumber(report.paginated.length)} از ${formatNumber(report.totalCount)} ردیف`}
+                        </span>
+
+                        {viewSettings.showSearchBox && (
+                          <div className="relative flex flex-wrap items-center gap-1.5">
+                            <select
+                              value={report.filters.search_field ?? 'all'}
+                              onChange={(e) => report.setSearchField(e.target.value)}
+                              title="محدوده ستون جستجو"
+                              className="h-8 rounded-lg border border-ink-200 bg-white px-2 text-[11px] font-semibold text-ink-700 outline-none focus:border-brand-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                            >
+                              <option value="all">همه ستون‌ها</option>
+                              <option value="meta.date">تاریخ (شمسی/میلادی)</option>
+                              <option value="meta.line">خط تولید</option>
+                              <option value="in.shift">شیفت</option>
+                              <option value="in.device">دستگاه / کد</option>
+                              <option value="in.failure_cause">علت خرابی</option>
+                              <option value="in.downtime_hours">مدت توقف</option>
+                              <option value="in.failure_description">توضیحات خرابی</option>
+                              <option value="in.repair_description">اقدامات / تعمیرات</option>
+                            </select>
+
+                            <div className="relative">
+                              <Search className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                              <input
+                                type="text"
+                                value={report.filters.search}
+                                onChange={(e) => report.setSearch(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault()
+                                    report.commitSearchNow(report.filters.search)
+                                  } else if (e.key === 'Escape') {
+                                    report.commitSearchNow('')
+                                  }
+                                }}
+                                placeholder="جستجو (دستگاه، علت، تاریخ شمسی، >2)..."
+                                className="h-8 w-56 rounded-lg border border-ink-200 bg-white pr-8 pl-12 text-xs outline-none transition focus:w-72 focus:border-brand-500 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                              />
+                              <div className="absolute left-1.5 top-1/2 flex -translate-y-1/2 items-center gap-1">
+                                {report.loading && <Loader2 className="h-3.5 w-3.5 animate-spin text-brand-500" />}
+                                {report.filters.search && (
                                   <button
                                     type="button"
-                                    className="btn-ghost !h-7 !px-2 text-xs font-medium text-brand-600 dark:text-brand-400"
-                                    onClick={() => {
-                                      setEditing(null)
-                                      setForm({
-                                        line: String(g.line.id),
-                                        shift: String(g.shift.id),
-                                        date: g.date,
-                                        rows: [{ ...emptyRow }],
-                                      })
-                                      setModalOpen(true)
-                                    }}
+                                    onClick={() => report.commitSearchNow('')}
+                                    className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
+                                    title="پاک کردن جستجو (Esc)"
                                   >
-                                    <Plus className="h-3.5 w-3.5" /> افزودن خرابی به این شیفت
+                                    <X className="h-3.5 w-3.5" />
                                   </button>
                                 )}
                               </div>
+                            </div>
 
-                              <div className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-                                <table className="w-full text-xs">
-                                  <thead>
-                                    <tr className="border-b border-slate-200 bg-slate-50 text-right font-semibold text-slate-500 dark:border-slate-800 dark:bg-slate-800/80 dark:text-slate-400">
-                                      <th className="px-3 py-2 w-10 text-center">#</th>
-                                      <th className="px-3 py-2">دستگاه</th>
-                                      <th className="px-3 py-2">علت خرابی</th>
-                                      <th className="px-3 py-2">مدت توقف</th>
-                                      <th className="px-3 py-2">توضیحات خرابی</th>
-                                      <th className="px-3 py-2">اقدامات / تعمیرات</th>
-                                      <th className="px-3 py-2 text-center w-24">عملیات</th>
-                                    </tr>
-                                  </thead>
-                                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                                    {g.records.map((r, rIdx) => (
-                                      <tr key={r.id} className="transition hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
-                                        <td className="px-3 py-2 text-center text-slate-400 font-mono">
-                                          {rIdx + 1}
-                                        </td>
-                                        <td className="px-3 py-2 font-medium text-slate-800 dark:text-slate-200">
-                                          {r.device ? `${r.device.code ? r.device.code + ' - ' : ''}${r.device.name}` : 'توقف کل خط'}
-                                        </td>
-                                        <td className="px-3 py-2">
-                                          {r.failure_cause ? (
-                                            <span className="inline-flex rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-rose-700 ring-1 ring-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:ring-rose-900/50">
-                                              {r.failure_cause.title}
-                                            </span>
-                                          ) : (
-                                            <span className="text-slate-400">—</span>
-                                          )}
-                                        </td>
-                                        <td className="px-3 py-2 font-bold text-rose-600 dark:text-rose-400 tabular-nums" dir="ltr">
-                                          {formatHours(r.downtime_hours)}
-                                        </td>
-                                        <td className="px-3 py-2 text-slate-600 dark:text-slate-300 max-w-xs truncate" title={r.failure_description || ''}>
-                                          {r.failure_description || '—'}
-                                        </td>
-                                        <td className="px-3 py-2 text-slate-600 dark:text-slate-300 max-w-xs truncate" title={r.repair_description || ''}>
-                                          {r.repair_description || '—'}
-                                        </td>
-                                        <td className="px-3 py-2 text-center">
-                                          <div className="flex items-center justify-center gap-1">
-                                            {canEdit && (
+                            <button
+                              type="button"
+                              onClick={() => setSearchHelpOpen((v) => !v)}
+                              className={`rounded-lg p-1.5 transition ${
+                                searchHelpOpen
+                                  ? 'bg-brand-100 text-brand-700 dark:bg-brand-950/60 dark:text-brand-300'
+                                  : 'text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 dark:hover:bg-slate-800'
+                              }`}
+                              title="راهنمای جستجوی پیشرفته"
+                            >
+                              <HelpCircle className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        {canViewSettingsModal && (
+                          <button
+                            type="button"
+                            className="btn-secondary !h-7 !px-2.5 text-xs font-semibold flex items-center gap-1.5"
+                            onClick={() => setViewSettingsOpen(true)}
+                          >
+                            <SlidersHorizontal className="h-3.5 w-3.5 text-brand-600 dark:text-brand-400" />
+                            <span>تنظیمات نمایش و خلاصه</span>
+                          </button>
+                        )}
+                        {viewSettings.viewMode === 'grouped' && (
+                          <button
+                            type="button"
+                            className="btn-ghost !h-7 !px-2.5 text-xs font-semibold text-brand-600 hover:bg-brand-50 dark:text-brand-400 dark:hover:bg-slate-800"
+                            onClick={toggleAllGroups}
+                          >
+                            {allGroupsExpanded ? 'بستن همه شیفت‌ها' : 'باز کردن همه شیفت‌ها'}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {searchHelpOpen && (
+                      <div className="border-b border-brand-200 bg-brand-50/60 px-4 py-2.5 text-[11px] text-ink-700 dark:border-brand-900/50 dark:bg-brand-950/20 dark:text-slate-300">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                            <span><b>چند کلمه:</b> <code className="rounded bg-white/80 px-1 dark:bg-slate-800">فکی شیفت صبح</code></span>
+                            <span><b>تاریخ شمسی/ماه:</b> <code className="rounded bg-white/80 px-1 dark:bg-slate-800">1405/09</code> یا <code className="rounded bg-white/80 px-1 dark:bg-slate-800">آذر</code></span>
+                            <span><b>مقایسه عددی:</b> <code className="rounded bg-white/80 px-1 dark:bg-slate-800">&gt;2</code> یا <code className="rounded bg-white/80 px-1 dark:bg-slate-800">1..5</code></span>
+                            <span><b>فیلدمحور:</b> <code className="rounded bg-white/80 px-1 dark:bg-slate-800">دستگاه:هیدروکن</code> یا <code className="rounded bg-white/80 px-1 dark:bg-slate-800">علت:برق</code> یا <code className="rounded bg-white/80 px-1 dark:bg-slate-800">توقف&gt;3</code></span>
+                          </div>
+                          <button type="button" onClick={() => setSearchHelpOpen(false)} className="text-slate-400 hover:text-slate-700">
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {report.debouncedSearch && (report.filters.date_from || report.filters.date_to || report.filters.line || report.filters.shift || report.filters.device || report.filters.failure_cause) && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-amber-50/70 px-4 py-2 text-[11px] text-amber-900 dark:border-amber-900/40 dark:bg-amber-950/25 dark:text-amber-200">
+                        <span>
+                          نتایج جستجو برای «<b>{report.debouncedSearch}</b>» در محدوده فیلتر فعلی ({formatNumber(report.totalCount)} مورد).
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            report.setFilters((f) => ({
+                              ...f,
+                              date_from: '',
+                              date_to: '',
+                              line: undefined,
+                              shift: undefined,
+                              device: undefined,
+                              failure_cause: undefined,
+                            }))
+                          }
+                          className="rounded-lg bg-amber-600 px-2.5 py-1 text-[11px] font-bold text-white transition hover:bg-amber-700"
+                        >
+                          جستجو در کل تاریخ‌ها و خطوط
+                        </button>
+                      </div>
+                    )}
+
+                    {report.loading && report.sorted.length === 0 ? (
+                      <div className="p-8 text-center text-xs text-slate-500">
+                        <Loader2 className="mx-auto mb-2 h-5 w-5 animate-spin text-brand-600" />
+                        در حال جستجو و دریافت اطلاعات...
+                      </div>
+                    ) : report.sorted.length === 0 ? (
+                      <div className="p-8 text-center text-xs text-slate-500 dark:text-slate-400">
+                        هیچ توقفی با عبارت «{report.debouncedSearch || report.filters.search}» مطابقت ندارد.
+                      </div>
+                    ) : viewSettings.viewMode === 'flat' ? (
+                      /* حالت جدول کامل اکسل‌مانند */
+                      <div className={`overflow-x-auto transition-opacity ${report.loading ? 'opacity-60' : ''}`}>
+                        <table className="w-full text-sm">
+                          <thead>
+                            <tr className="border-b border-slate-200 bg-slate-50/80 text-right text-xs font-semibold text-slate-500 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-400">
+                              <th className="px-3 py-3 text-center">#</th>
+                              {colVisible('date') && <th className="px-3 py-3 whitespace-nowrap">تاریخ</th>}
+                              {colVisible('line') && <th className="px-3 py-3 whitespace-nowrap">خط تولید</th>}
+                              {colVisible('shift') && <th className="px-3 py-3 whitespace-nowrap">شیفت</th>}
+                              {colVisible('device') && <th className="px-3 py-3 whitespace-nowrap">دستگاه</th>}
+                              {colVisible('failure_cause') && <th className="px-3 py-3 whitespace-nowrap">علت خرابی</th>}
+                              {colVisible('downtime_hours') && <th className="px-3 py-3 text-center whitespace-nowrap">مدت توقف</th>}
+                              {colVisible('runtime_hours') && <th className="px-3 py-3 text-center whitespace-nowrap">کارکرد مفید</th>}
+                              {colVisible('efficiency') && <th className="px-3 py-3 text-center whitespace-nowrap">راندمان</th>}
+                              {colVisible('failure_description') && <th className="px-3 py-3 whitespace-nowrap">توضیحات خرابی</th>}
+                              {colVisible('repair_description') && <th className="px-3 py-3 whitespace-nowrap">اقدامات / تعمیرات</th>}
+                              <th className="px-3 py-3 text-center whitespace-nowrap">عملیات</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                            {report.paginated.map((r, idx) => (
+                              <tr key={r.id} className="transition hover:bg-brand-50/30 dark:hover:bg-slate-800/40">
+                                <td className="px-3 py-2.5 text-center text-[11px] font-mono text-slate-400">
+                                  {(report.page - 1) * report.pageSize + idx + 1}
+                                </td>
+                                {colVisible('date') && (
+                                  <td className="px-3 py-2.5 text-xs font-bold text-slate-800 dark:text-slate-200 whitespace-nowrap">
+                                    <HighlightText text={formatDate(r.date)} query={report.debouncedSearch} />
+                                  </td>
+                                )}
+                                {colVisible('line') && (
+                                  <td className="px-3 py-2.5 text-xs text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                                    <HighlightText text={r.line?.name ?? '—'} query={report.debouncedSearch} />
+                                  </td>
+                                )}
+                                {colVisible('shift') && (
+                                  <td className="px-3 py-2.5 text-xs text-slate-600 dark:text-slate-400 whitespace-nowrap">
+                                    <HighlightText text={r.shift?.name ?? '—'} query={report.debouncedSearch} />
+                                  </td>
+                                )}
+                                {colVisible('device') && (
+                                  <td className="px-3 py-2.5 text-xs font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap">
+                                    <HighlightText
+                                      text={r.device ? `${r.device.code ? r.device.code + ' - ' : ''}${r.device.name}` : 'توقف کل خط'}
+                                      query={report.debouncedSearch}
+                                    />
+                                  </td>
+                                )}
+                                {colVisible('failure_cause') && (
+                                  <td className="px-3 py-2.5 text-xs whitespace-nowrap">
+                                    {r.failure_cause ? (
+                                      <span className="inline-flex rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-rose-700 ring-1 ring-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:ring-rose-900/50">
+                                        <HighlightText text={r.failure_cause.title} query={report.debouncedSearch} />
+                                      </span>
+                                    ) : (
+                                      <span className="text-slate-400">—</span>
+                                    )}
+                                  </td>
+                                )}
+                                {colVisible('downtime_hours') && (
+                                  <td className="px-3 py-2.5 text-center text-xs font-bold text-rose-600 tabular-nums whitespace-nowrap" dir="ltr">
+                                    {formatHours(r.downtime_hours)}
+                                  </td>
+                                )}
+                                {colVisible('runtime_hours') && (
+                                  <td className="px-3 py-2.5 text-center text-xs font-bold text-emerald-600 tabular-nums whitespace-nowrap" dir="ltr">
+                                    {formatHours(r.runtime_hours)}
+                                  </td>
+                                )}
+                                {colVisible('efficiency') && (
+                                  <td className="px-3 py-2.5 text-center text-xs font-bold whitespace-nowrap">
+                                    {r.efficiency != null ? `${round2(r.efficiency)}٪` : '—'}
+                                  </td>
+                                )}
+                                {colVisible('failure_description') && (
+                                  <td className="max-w-[200px] truncate px-3 py-2.5 text-xs text-slate-600 dark:text-slate-300" title={r.failure_description || ''}>
+                                    <HighlightText text={r.failure_description || '—'} query={report.debouncedSearch} />
+                                  </td>
+                                )}
+                                {colVisible('repair_description') && (
+                                  <td className="max-w-[200px] truncate px-3 py-2.5 text-xs text-slate-600 dark:text-slate-300" title={r.repair_description || ''}>
+                                    <HighlightText text={r.repair_description || '—'} query={report.debouncedSearch} />
+                                  </td>
+                                )}
+                                <td className="px-3 py-2.5 text-center whitespace-nowrap">
+                                  <div className="flex items-center justify-center gap-1">
+                                    {canEdit && (
+                                      <button className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800" onClick={() => openEdit(r)} title="ویرایش">
+                                        <Pencil className="h-3.5 w-3.5" />
+                                      </button>
+                                    )}
+                                    {canDelete && (
+                                      <button className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40" onClick={() => setConfirmId(r.id)} title="حذف">
+                                        <Trash2 className="h-3.5 w-3.5" />
+                                      </button>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    ) : (
+                      /* حالت گروه‌بندی روزانه / به تفکیک شیفت */
+                      <div className={`overflow-x-auto transition-opacity ${report.loading ? 'opacity-60' : ''}`}>
+                        <table className="w-full text-sm">
+                          <thead>
+                            <tr className="border-b border-slate-200 bg-slate-50/80 text-right text-xs font-semibold text-slate-500 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-400">
+                              <th className="whitespace-nowrap px-4 py-3">تاریخ (روز)</th>
+                              {colVisible('line') && <th className="whitespace-nowrap px-4 py-3">خط تولید</th>}
+                              {colVisible('shift') && <th className="whitespace-nowrap px-4 py-3">شیفت</th>}
+                              <th className="px-4 py-3">علل و دستگاه‌های خرابی</th>
+                              {colVisible('runtime_hours') && <th className="whitespace-nowrap px-4 py-3 text-center">کارکرد مفید</th>}
+                              {colVisible('downtime_hours') && <th className="whitespace-nowrap px-4 py-3 text-center">مجموع توقف</th>}
+                              {colVisible('efficiency') && <th className="whitespace-nowrap px-4 py-3 text-center">راندمان</th>}
+                              <th className="whitespace-nowrap px-4 py-3 text-center">عملیات</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                            {paginatedGroups.map((g, gIdx) => {
+                              const isExpanded = isGroupExpanded(g.key, gIdx)
+                              const hasDowntime = g.totalDowntime > 0
+                              const colSpanCount =
+                                3 +
+                                (colVisible('line') ? 1 : 0) +
+                                (colVisible('shift') ? 1 : 0) +
+                                (colVisible('runtime_hours') ? 1 : 0) +
+                                (colVisible('downtime_hours') ? 1 : 0) +
+                                (colVisible('efficiency') ? 1 : 0)
+                              return (
+                                <Fragment key={g.key}>
+                                  <tr
+                                    className="group cursor-pointer bg-slate-50/90 font-medium transition hover:bg-brand-50/40 dark:bg-slate-800/80 dark:hover:bg-slate-800"
+                                    onClick={() => toggleGroup(g.key, gIdx)}
+                                  >
+                                    <td className="whitespace-nowrap px-4 py-3 font-medium text-slate-800 dark:text-slate-200">
+                                      <div className="flex items-center gap-2">
+                                        <span className="flex h-6 w-6 items-center justify-center rounded-md bg-white text-slate-600 shadow-xs transition group-hover:bg-brand-100 group-hover:text-brand-700 dark:bg-slate-700 dark:text-slate-200">
+                                          {isExpanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                                        </span>
+                                        <div>
+                                          <div className="font-bold">
+                                            <HighlightText text={formatDate(g.date)} query={report.debouncedSearch} />
+                                          </div>
+                                          <div className="text-[11px] font-normal text-slate-400 dark:text-slate-500">
+                                            {formatDateWithWeekday(g.date).split('،')[0] || g.dayOfWeek || ''}
+                                          </div>
+                                        </div>
+                                      </div>
+                                    </td>
+                                    {colVisible('line') && (
+                                      <td className="whitespace-nowrap px-4 py-3 text-slate-700 dark:text-slate-300 font-medium">
+                                        <HighlightText text={g.line.name} query={report.debouncedSearch} />
+                                      </td>
+                                    )}
+                                    {colVisible('shift') && (
+                                      <td className="whitespace-nowrap px-4 py-3 text-slate-600 dark:text-slate-400">
+                                        <div><HighlightText text={g.shift.name} query={report.debouncedSearch} /></div>
+                                        <div className="text-[11px] text-slate-400 dark:text-slate-500">
+                                          طول شیفت: {formatHours(g.shiftHours)}
+                                        </div>
+                                      </td>
+                                    )}
+                                    <td className="px-4 py-3">
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-bold ${
+                                          hasDowntime
+                                            ? 'bg-rose-50 text-rose-700 ring-1 ring-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:ring-rose-900/50'
+                                            : 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300'
+                                        }`}>
+                                          {hasDowntime ? `${formatNumber(g.records.length)} خرابی` : 'بدون توقف'}
+                                        </span>
+                                        {g.causes.map((c, i) => (
+                                          <span key={i} className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                                            <HighlightText text={c} query={report.debouncedSearch} />
+                                          </span>
+                                        ))}
+                                        {g.devices.length > 0 && (
+                                          <span className="text-[11px] text-slate-400">
+                                            (<HighlightText text={g.devices.slice(0, 2).join('، ')} query={report.debouncedSearch} />{g.devices.length > 2 ? '...' : ''})
+                                          </span>
+                                        )}
+                                      </div>
+                                    </td>
+                                    {colVisible('runtime_hours') && (
+                                      <td className="whitespace-nowrap px-4 py-3 text-center">
+                                        <span className="font-extrabold tabular-nums text-emerald-600 dark:text-emerald-400 text-base" dir="ltr">
+                                          {formatHours(g.usefulRuntime)}
+                                        </span>
+                                      </td>
+                                    )}
+                                    {colVisible('downtime_hours') && (
+                                      <td className="whitespace-nowrap px-4 py-3 text-center">
+                                        <span className={hasDowntime ? 'font-extrabold tabular-nums text-rose-600 dark:text-rose-400 text-base' : 'tabular-nums text-slate-300 dark:text-slate-600'} dir="ltr">
+                                          {formatHours(g.totalDowntime)}
+                                        </span>
+                                      </td>
+                                    )}
+                                    {colVisible('efficiency') && (
+                                      <td className="whitespace-nowrap px-4 py-3 text-center">
+                                        <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-black ${
+                                          g.efficiency >= 85
+                                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                            : g.efficiency >= 60
+                                            ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                                            : 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300'
+                                        }`}>
+                                          {formatNumber(g.efficiency, 2)}٪
+                                        </span>
+                                      </td>
+                                    )}
+                                    <td className="whitespace-nowrap px-4 py-3 text-center">
+                                      <button
+                                        type="button"
+                                        className="text-xs font-semibold text-brand-600 hover:underline dark:text-brand-400"
+                                        onClick={(e) => { e.stopPropagation(); toggleGroup(g.key, gIdx) }}
+                                      >
+                                        {isExpanded ? 'بستن جزئیات' : 'مشاهده خرابی‌ها'}
+                                      </button>
+                                    </td>
+                                  </tr>
+
+                                  {isExpanded && (
+                                    <tr className="bg-slate-50/50 dark:bg-slate-900/50">
+                                      <td colSpan={colSpanCount} className="p-0">
+                                        <div className="border-t border-b border-slate-200/80 bg-white/60 p-4 dark:border-slate-800 dark:bg-slate-900/40">
+                                          <div className="mb-2.5 flex items-center justify-between">
+                                            <div className="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-300">
+                                              <Layers className="h-3.5 w-3.5 text-brand-600" />
+                                              <span>لیست خرابی‌ها و توقف‌های ثبت‌شده ({formatNumber(g.records.length)} مورد)</span>
+                                            </div>
+                                            {canCreate && (
                                               <button
-                                                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white"
-                                                onClick={() => openEdit(r)}
-                                                title="ویرایش"
+                                                type="button"
+                                                className="btn-ghost !h-7 !px-2 text-xs font-medium text-brand-600 dark:text-brand-400"
+                                                onClick={() => {
+                                                  setEditing(null)
+                                                  setForm({
+                                                    line: String(g.line.id),
+                                                    shift: String(g.shift.id),
+                                                    date: g.date,
+                                                    rows: [{ ...emptyRow }],
+                                                  })
+                                                  setModalOpen(true)
+                                                }}
                                               >
-                                                <Pencil className="h-3.5 w-3.5" />
-                                              </button>
-                                            )}
-                                            {canDelete && (
-                                              <button
-                                                className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
-                                                onClick={() => setConfirmId(r.id)}
-                                                title="حذف"
-                                              >
-                                                <Trash2 className="h-3.5 w-3.5" />
+                                                <Plus className="h-3.5 w-3.5" /> افزودن خرابی به این شیفت
                                               </button>
                                             )}
                                           </div>
-                                        </td>
-                                      </tr>
-                                    ))}
-                                  </tbody>
-                                </table>
-                              </div>
-                            </div>
-                          </td>
-                        </tr>
-                      )}
-                    </Fragment>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
-          <div className="flex flex-col gap-2 border-t border-slate-200 bg-slate-50/50 px-4 py-3 dark:border-slate-800 dark:bg-slate-900 sm:flex-row sm:items-center sm:justify-between">
-            <span className="text-xs tabular-nums text-slate-500 dark:text-slate-400">
-              نمایش {Math.min((groupPage - 1) * groupPageSize + 1, groupedLogs.length)} تا {Math.min(groupPage * groupPageSize, groupedLogs.length)} از {formatNumber(groupedLogs.length)} شیفت روزانه ({formatNumber(report.totalCount)} رکورد خرابی)
-            </span>
-            <Pagination currentPage={groupPage} totalPages={totalGroupPages} onPageChange={setGroupPage} />
-          </div>
-        </div>
-      )}
+
+                                          <div className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+                                            <table className="w-full text-xs">
+                                              <thead>
+                                                <tr className="border-b border-slate-200 bg-slate-50 text-right font-semibold text-slate-500 dark:border-slate-800 dark:bg-slate-800/80 dark:text-slate-400">
+                                                  <th className="px-3 py-2 w-10 text-center">#</th>
+                                                  {colVisible('device') && <th className="px-3 py-2">دستگاه</th>}
+                                                  {colVisible('failure_cause') && <th className="px-3 py-2">علت خرابی</th>}
+                                                  {colVisible('downtime_hours') && <th className="px-3 py-2">مدت توقف</th>}
+                                                  {colVisible('failure_description') && <th className="px-3 py-2">توضیحات خرابی</th>}
+                                                  {colVisible('repair_description') && <th className="px-3 py-2">اقدامات / تعمیرات</th>}
+                                                  <th className="px-3 py-2 text-center w-24">عملیات</th>
+                                                </tr>
+                                              </thead>
+                                              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                                                {g.records.map((r, rIdx) => (
+                                                  <tr key={r.id} className="transition hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                                                    <td className="px-3 py-2 text-center text-slate-400 font-mono">
+                                                      {rIdx + 1}
+                                                    </td>
+                                                    {colVisible('device') && (
+                                                      <td className="px-3 py-2 font-medium text-slate-800 dark:text-slate-200">
+                                                        <HighlightText
+                                                          text={r.device ? `${r.device.code ? r.device.code + ' - ' : ''}${r.device.name}` : 'توقف کل خط'}
+                                                          query={report.debouncedSearch}
+                                                        />
+                                                      </td>
+                                                    )}
+                                                    {colVisible('failure_cause') && (
+                                                      <td className="px-3 py-2">
+                                                        {r.failure_cause ? (
+                                                          <span className="inline-flex rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-rose-700 ring-1 ring-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:ring-rose-900/50">
+                                                            <HighlightText text={r.failure_cause.title} query={report.debouncedSearch} />
+                                                          </span>
+                                                        ) : (
+                                                          <span className="text-slate-400">—</span>
+                                                        )}
+                                                      </td>
+                                                    )}
+                                                    {colVisible('downtime_hours') && (
+                                                      <td className="px-3 py-2 font-bold text-rose-600 dark:text-rose-400 tabular-nums" dir="ltr">
+                                                        {formatHours(r.downtime_hours)}
+                                                      </td>
+                                                    )}
+                                                    {colVisible('failure_description') && (
+                                                      <td className="px-3 py-2 text-slate-600 dark:text-slate-300 max-w-xs truncate" title={r.failure_description || ''}>
+                                                        <HighlightText text={r.failure_description || '—'} query={report.debouncedSearch} />
+                                                      </td>
+                                                    )}
+                                                    {colVisible('repair_description') && (
+                                                      <td className="px-3 py-2 text-slate-600 dark:text-slate-300 max-w-xs truncate" title={r.repair_description || ''}>
+                                                        <HighlightText text={r.repair_description || '—'} query={report.debouncedSearch} />
+                                                      </td>
+                                                    )}
+                                                    <td className="px-3 py-2 text-center">
+                                                      <div className="flex items-center justify-center gap-1">
+                                                        {canEdit && (
+                                                          <button
+                                                            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white"
+                                                            onClick={() => openEdit(r)}
+                                                            title="ویرایش"
+                                                          >
+                                                            <Pencil className="h-3.5 w-3.5" />
+                                                          </button>
+                                                        )}
+                                                        {canDelete && (
+                                                          <button
+                                                            className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40"
+                                                            onClick={() => setConfirmId(r.id)}
+                                                            title="حذف"
+                                                          >
+                                                            <Trash2 className="h-3.5 w-3.5" />
+                                                          </button>
+                                                        )}
+                                                      </div>
+                                                    </td>
+                                                  </tr>
+                                                ))}
+                                              </tbody>
+                                            </table>
+                                          </div>
+                                        </div>
+                                      </td>
+                                    </tr>
+                                  )}
+                                </Fragment>
+                              )
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+
+                    {/* صفحه‌بندی پایین جدول */}
+                    {report.sorted.length > 0 && (
+                      <div className="flex flex-col gap-2 border-t border-slate-200 bg-slate-50/50 px-4 py-3 dark:border-slate-800 dark:bg-slate-900 sm:flex-row sm:items-center sm:justify-between">
+                        {viewSettings.viewMode === 'flat' ? (
+                          <>
+                            <span className="text-xs tabular-nums text-slate-500 dark:text-slate-400">
+                              نمایش {Math.min((report.page - 1) * report.pageSize + 1, report.totalCount)} تا {Math.min(report.page * report.pageSize, report.totalCount)} از {formatNumber(report.totalCount)} ردیف
+                            </span>
+                            <Pagination currentPage={report.page} totalPages={report.totalPages} onPageChange={report.setPage} />
+                          </>
+                        ) : (
+                          <>
+                            <span className="text-xs tabular-nums text-slate-500 dark:text-slate-400">
+                              نمایش {Math.min((groupPage - 1) * groupPageSize + 1, groupedLogs.length)} تا {Math.min(groupPage * groupPageSize, groupedLogs.length)} از {formatNumber(groupedLogs.length)} شیفت روزانه ({formatNumber(report.totalCount)} رکورد خرابی)
+                            </span>
+                            <Pagination currentPage={groupPage} totalPages={totalGroupPages} onPageChange={setGroupPage} />
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </>
+          )}
         </>
       )}
 
@@ -771,6 +1486,14 @@ export default function Logs() {
         open={bulkModalOpen}
         onClose={() => setBulkModalOpen(false)}
         onSuccess={() => report.reload()}
+      />
+
+      <DowntimeViewSettingsModal
+        open={viewSettingsOpen}
+        onClose={() => setViewSettingsOpen(false)}
+        settings={viewSettings}
+        onUpdateSettings={updateViewSettings}
+        onResetAll={resetViewSettings}
       />
     </div>
   )

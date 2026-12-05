@@ -157,6 +157,28 @@ export default function BulkRecordModal({ open, onClose, tab, schema: propSchema
 
   const [submitting, setSubmitting] = useState(false)
   const [progress, setProgress] = useState({ current: 0, total: 0 })
+  const [tablePage, setTablePage] = useState(1)
+  const [showOnlyErrors, setShowOnlyErrors] = useState(false)
+  const TABLE_PAGE_SIZE = 100
+
+  const errorRowsCount = useMemo(
+    () => rows.filter((r) => r.status === 'error').length,
+    [rows],
+  )
+  const filteredIndexedRows = useMemo(() => {
+    const mapped = rows.map((row, rIdx) => ({ row, rIdx }))
+    return showOnlyErrors ? mapped.filter((item) => item.row.status === 'error') : mapped
+  }, [rows, showOnlyErrors])
+  const totalTablePages = Math.max(1, Math.ceil(filteredIndexedRows.length / TABLE_PAGE_SIZE))
+  const safeTablePage = Math.min(tablePage, totalTablePages)
+  const visibleIndexedRows = useMemo(
+    () =>
+      filteredIndexedRows.slice(
+        (safeTablePage - 1) * TABLE_PAGE_SIZE,
+        safeTablePage * TABLE_PAGE_SIZE,
+      ),
+    [filteredIndexedRows, safeTablePage],
+  )
 
   // وضعیت نوار تنظیمات سریع
   const [fillDate, setFillDate] = useState(() => todayJalali())
@@ -355,6 +377,7 @@ export default function BulkRecordModal({ open, onClose, tab, schema: propSchema
     dataRows: (string | number)[][],
     mapping: string[],
     dateFormat: BulkExcelConfig['importDateFormat'],
+    date1904 = false,
   ) => {
     if (!dataRows || dataRows.length === 0) {
       notify('سطر داده‌ای برای پردازش یافت نشد', 'error')
@@ -362,27 +385,42 @@ export default function BulkRecordModal({ open, onClose, tab, schema: propSchema
     }
 
     const inputByKey = new Map((schema?.inputs ?? []).map((i) => [i.key, i]))
+    const hasDateFromCol = mapping.includes('date_from')
     const parsedRows: BulkRow[] = []
+    let badDateRows = 0
 
     dataRows.forEach((rowCells) => {
       if (rowCells.every((c) => String(c ?? '').trim() === '')) return
 
-      const r = createEmptyRow()
+      const r = createEmptyRow(hasDateFromCol ? '' : todayJalali())
       let hasDateTo = false
+      let rowDateErr: string | undefined
 
       mapping.forEach((targetKey, colIdx) => {
         if (!targetKey) return // ستون اضافی/محاسباتی نادیده گرفته می‌شود
         const cellVal = rowCells[colIdx]
-        if (cellVal === undefined || cellVal === null || String(cellVal).trim() === '') return
+        const isEmptyCell = cellVal === undefined || cellVal === null || String(cellVal).trim() === ''
 
         if (targetKey === 'date_from') {
-          const parsed = parseExcelDateWithFormat(cellVal, dateFormat)
+          if (isEmptyCell) {
+            rowDateErr = 'تاریخ در اکسل خالی است'
+            return
+          }
+          const parsed = parseExcelDateWithFormat(cellVal, dateFormat, { date1904 })
           if (parsed) {
             r.date_from = parsed
             if (!hasDateTo) r.date_to = parsed
+          } else {
+            r.date_from = String(cellVal).trim()
+            rowDateErr = `تاریخ «${r.date_from}» قابل خواندن نیست`
           }
-        } else if (targetKey === 'date_to') {
-          const parsed = parseExcelDateWithFormat(cellVal, dateFormat)
+          return
+        }
+
+        if (isEmptyCell) return
+
+        if (targetKey === 'date_to') {
+          const parsed = parseExcelDateWithFormat(cellVal, dateFormat, { date1904 })
           if (parsed) {
             r.date_to = parsed
             hasDateTo = true
@@ -429,25 +467,44 @@ export default function BulkRecordModal({ open, onClose, tab, schema: propSchema
         }
       })
 
+      if (rowDateErr) {
+        r.status = 'error'
+        r.error = rowDateErr
+        badDateRows += 1
+      }
       parsedRows.push(r)
     })
 
     if (parsedRows.length > 0) {
       setRows(parsedRows)
+      setTablePage(1)
+      setShowOnlyErrors(false)
       setPendingImport(null)
       setExcelModalOpen(false)
       setPasteText('')
-      notify(`${parsedRows.length} ردیف با موفقیت وارد جدول شد`)
+      if (badDateRows > 0) {
+        notify(`${parsedRows.length} ردیف وارد شد، اما تاریخ ${badDateRows} ردیف نامعتبر یا خالی بود (با رنگ قرمز مشخص شده است)`, 'error')
+      } else {
+        notify(`${parsedRows.length} ردیف با موفقیت وارد جدول شد`)
+      }
     } else {
       notify('هیچ ردیف معتبری شناسایی نشد', 'error')
     }
   }
 
-  const openImportMapper = (sourceLabel: string, rawRows: (string | number)[][]) => {
-    const nonEmpty = rawRows.filter((r) => r.some((c) => String(c ?? '').trim() !== ''))
+  const openImportMapper = (sourceLabel: string, rawRows: (string | number)[][], date1904 = false) => {
+    let nonEmpty = rawRows.filter((r) => r.some((c) => String(c ?? '').trim() !== ''))
     if (nonEmpty.length === 0) {
       notify('سطر داده‌ای در فایل/متن یافت نشد', 'error')
       return
+    }
+    // اگر سطر اول عنوان کلی فایل باشد (کمتر از ۲ سلول پر) و سطر بعدی سرستون جدول باشد، سطر عنوان را رد کن
+    if (
+      nonEmpty.length >= 2 &&
+      !detectHasHeader(nonEmpty[0], excelConfig, availableFields) &&
+      detectHasHeader(nonEmpty[1], excelConfig, availableFields)
+    ) {
+      nonEmpty = nonEmpty.slice(1)
     }
     const maxCols = nonEmpty.reduce((m, r) => Math.max(m, r.length), 0)
     const hasHeader = detectHasHeader(nonEmpty[0], excelConfig, availableFields)
@@ -461,6 +518,7 @@ export default function BulkRecordModal({ open, onClose, tab, schema: propSchema
       mapping,
       dateFormat: excelConfig.importDateFormat,
       saveAsDefault: false,
+      date1904,
     })
   }
 
@@ -478,6 +536,9 @@ export default function BulkRecordModal({ open, onClose, tab, schema: propSchema
         notify('شیت قابل خواندنی در فایل اکسل یافت نشد', 'error')
         return
       }
+      const date1904 = Boolean(
+        (wb.Workbook?.WBProps as { date1904?: boolean } | undefined)?.date1904,
+      )
       const sheet = wb.Sheets[firstSheetName]
       const rawData: (string | number)[][] = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' })
 
@@ -486,7 +547,7 @@ export default function BulkRecordModal({ open, onClose, tab, schema: propSchema
         return
       }
 
-      openImportMapper(`فایل «${file.name}»`, rawData)
+      openImportMapper(`فایل «${file.name}»`, rawData, date1904)
     } catch (err: any) {
       notify(`خطا در خواندن فایل اکسل: ${err.message}`, 'error')
     } finally {
@@ -1063,7 +1124,7 @@ export default function BulkRecordModal({ open, onClose, tab, schema: propSchema
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-slate-800 font-medium">
-                {rows.map((row, rIdx) => {
+                {visibleIndexedRows.map(({ row, rIdx }) => {
                   const rowLineId = row.line ? Number(row.line) : null
                   const computedOutputs = computeRowOutputs(outputsList, row.inputs, rowLineId)
                   const isDateValid = Boolean(jalaliSlashToIso(row.date_from))
@@ -1287,6 +1348,8 @@ export default function BulkRecordModal({ open, onClose, tab, schema: propSchema
                               <span>
                                 {isCondDisabled
                                   ? '۰'
+                                  : typeof outVal === 'string'
+                                  ? outVal
                                   : outVal !== null && outVal !== undefined
                                   ? formatNumber(outVal, 2)
                                   : '—'}
@@ -1324,6 +1387,59 @@ export default function BulkRecordModal({ open, onClose, tab, schema: propSchema
               </tbody>
             </table>
           </div>
+
+          {(rows.length > TABLE_PAGE_SIZE || errorRowsCount > 0) && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs dark:border-slate-800 dark:bg-slate-900/60">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-slate-600 dark:text-slate-300">
+                  نمایش ردیف {(safeTablePage - 1) * TABLE_PAGE_SIZE + 1} تا{' '}
+                  {Math.min(safeTablePage * TABLE_PAGE_SIZE, filteredIndexedRows.length)} از{' '}
+                  {formatNumber(filteredIndexedRows.length)} ردیف
+                </span>
+                {errorRowsCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowOnlyErrors((v) => !v)
+                      setTablePage(1)
+                    }}
+                    className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                      showOnlyErrors
+                        ? 'bg-rose-600 text-white'
+                        : 'bg-rose-50 text-rose-700 hover:bg-rose-100 dark:bg-rose-950/40 dark:text-rose-300'
+                    }`}
+                  >
+                    {showOnlyErrors
+                      ? 'نمایش همه ردیف‌ها'
+                      : `فقط ردیف‌های خطادار (${formatNumber(errorRowsCount)})`}
+                  </button>
+                )}
+              </div>
+              {totalTablePages > 1 && (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={safeTablePage <= 1}
+                    onClick={() => setTablePage((p) => Math.max(1, p - 1))}
+                    className="btn-secondary !h-7 !px-2.5 text-xs font-bold disabled:opacity-40"
+                  >
+                    صفحه قبل
+                  </button>
+                  <span className="px-2 font-mono text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                    صفحه {safeTablePage} / {totalTablePages}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={safeTablePage >= totalTablePages}
+                    onClick={() => setTablePage((p) => Math.min(totalTablePages, p + 1))}
+                    className="btn-secondary !h-7 !px-2.5 text-xs font-bold disabled:opacity-40"
+                  >
+                    صفحه بعد
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </Modal>
 
@@ -1555,7 +1671,7 @@ export default function BulkRecordModal({ open, onClose, tab, schema: propSchema
             setExcelConfig(nextCfg)
             saveExcelConfig(tab.id, nextCfg)
           }
-          applyMappedExcelRows(dataRows, pendingImport.mapping, pendingImport.dateFormat)
+          applyMappedExcelRows(dataRows, pendingImport.mapping, pendingImport.dateFormat, pendingImport.date1904)
         }}
       />
     </>

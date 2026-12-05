@@ -27,7 +27,9 @@ from .views import (
     factory_tab_report_widgets_view,
     factory_tab_report_widget_detail_view,
     factory_tab_report_run_view,
+    factory_tab_report_preview_widget_view,
     factory_tab_report_types_view,
+    downtime_report_schema_view,
 )
 
 router = DefaultRouter()
@@ -53,6 +55,11 @@ urlpatterns = [
         "api/factory-tab-reports/types/",
         factory_tab_report_types_view,
         name="factory-tab-report-types",
+    ),
+    path(
+        "api/factory-tab-reports/downtime-schema/",
+        downtime_report_schema_view,
+        name="downtime-report-schema",
     ),
     path("api/", include(router.urls)),
     path(
@@ -99,6 +106,11 @@ urlpatterns = [
         "api/factory-tab-reports/<int:report_id>/run/",
         factory_tab_report_run_view,
         name="factory-tab-report-run",
+    ),
+    path(
+        "api/factory-tab-reports/<int:report_id>/preview-widget/",
+        factory_tab_report_preview_widget_view,
+        name="factory-tab-report-preview-widget",
     ),
     path(
         "api/factory-tab-reports/<int:report_id>/widgets/",

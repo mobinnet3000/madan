@@ -261,11 +261,13 @@ export function evaluateFormula(formula: string, env: Record<string, number>): n
   return Math.round((res + Number.EPSILON) * 100) / 100
 }
 
+import type { OutputConditions } from '../types'
+
 export function computeRowOutputs(
-  outputs: { key: string; formula?: string; conditions?: { lines?: number[] } }[],
+  outputs: { key: string; formula?: string; conditions?: OutputConditions }[],
   inputs: Record<string, any>,
   selectedLineId: number | null
-): Record<string, number | null> {
+): Record<string, number | string | null> {
   const env: Record<string, number> = {}
 
   for (const [k, v] of Object.entries(inputs)) {
@@ -277,7 +279,7 @@ export function computeRowOutputs(
     }
   }
 
-  const results: Record<string, number | null> = {}
+  const results: Record<string, number | string | null> = {}
 
   for (const out of outputs) {
     const condLines = out.conditions?.lines
@@ -293,10 +295,33 @@ export function computeRowOutputs(
     }
 
     const val = evaluateFormula(out.formula, env)
-    results[out.key] = val
-    if (val !== null) {
-      env[out.key] = val
+    if (val === null) {
+      const mode = out.conditions?.on_error ?? 'error'
+      if (mode === 'zero') {
+        results[out.key] = 0
+        env[out.key] = 0
+      } else if (mode === 'empty') {
+        results[out.key] = null
+      } else if (mode === 'custom') {
+        const raw = (out.conditions?.error_value ?? '').trim()
+        const num = raw !== '' ? Number(raw) : NaN
+        if (!isNaN(num)) {
+          const rounded = Math.round((num + Number.EPSILON) * 100) / 100
+          results[out.key] = rounded
+          env[out.key] = rounded
+        } else {
+          results[out.key] = raw || null
+        }
+      } else if (mode === 'store_error') {
+        results[out.key] = out.conditions?.error_message?.trim() || 'خطا در محاسبه'
+      } else {
+        results[out.key] = null
+      }
+      continue
     }
+
+    results[out.key] = val
+    env[out.key] = val
   }
 
   return results

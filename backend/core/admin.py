@@ -52,9 +52,9 @@ MODEL_GROUPS = [
 
 class MadanAdminSite(AdminSite):
     index_template = "admin/madan_index.html"
-    site_header = "پنل مدیریت — خط فرآوری معدن"
-    site_title = "مدیریت"
-    index_title = "دسترسی سریع و دسته‌بندی‌شده"
+    site_header = "پنل مدیریت معدنکو — سامانه جامع پایش معدن"
+    site_title = "معدنکو | مدیریت"
+    index_title = "محاسبات، عملیات، داده، ارزیابی نوین"
 
     def get_madan_groups(self, request):
         registry = self._registry

@@ -9,6 +9,10 @@ export interface UseReportStateReturn {
   setFilters: React.Dispatch<React.SetStateAction<ReportFilters>>
   setFilter: (k: keyof ReportFilters, v: string) => void
   setSearch: (v: string) => void
+  setSearchField: (v: string) => void
+  commitSearchNow: (v?: string) => void
+  debouncedSearch: string
+  hasLoadedOnce: boolean
   setSort: (k: SortKey, dir?: SortDir) => void
   applyPreset: (key: PresetKey) => void
   logs: DeviceLog[]
@@ -33,11 +37,20 @@ export function useReportState(initial?: Partial<ReportFilters>, pageSizeInit = 
   const { selectedFactory } = useFactory()
   const lineIds = useMemo(() => (selectedFactory?.lines ?? []).map((l) => l.id), [selectedFactory])
   const [filters, setFilters] = useState<ReportFilters>(() => ({ ...defaultFilters(), ...initial }))
+  const [debouncedSearch, setDebouncedSearch] = useState(() => (initial?.search ?? '').trim())
   const [logs, setLogs] = useState<DeviceLog[]>([])
   const [loading, setLoading] = useState(true)
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(pageSizeInit)
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedSearch(filters.search.trim())
+    }, 220)
+    return () => clearTimeout(t)
+  }, [filters.search])
 
   const reload = useCallback(async () => {
     if (!selectedFactory) return
@@ -51,17 +64,31 @@ export function useReportState(initial?: Partial<ReportFilters>, pageSizeInit = 
         device: filters.device ? Number(filters.device) : undefined,
         failure_cause: filters.failure_cause ? Number(filters.failure_cause) : undefined,
         lines: lineIds.length ? lineIds.join(',') : undefined,
+        search: debouncedSearch || undefined,
+        search_field: filters.search_field && filters.search_field !== 'all' ? filters.search_field : undefined,
       } as LogFilters
       const data = await fetchAllLogs(q, 200)
       const scoped = data.filter((l) => !lineIds.length || lineIds.includes(l.line.id))
       setLogs(scoped)
+      setHasLoadedOnce(true)
       setError(null)
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
       setLoading(false)
     }
-  }, [selectedFactory, filters.date_from, filters.date_to, filters.line, filters.shift, filters.device, filters.failure_cause, lineIds])
+  }, [
+    selectedFactory,
+    filters.date_from,
+    filters.date_to,
+    filters.line,
+    filters.shift,
+    filters.device,
+    filters.failure_cause,
+    filters.search_field,
+    debouncedSearch,
+    lineIds,
+  ])
 
   useEffect(() => {
     reload()
@@ -69,16 +96,9 @@ export function useReportState(initial?: Partial<ReportFilters>, pageSizeInit = 
 
   useEffect(() => {
     setPage(1)
-  }, [filters.date_from, filters.date_to, filters.line, filters.shift, filters.device, filters.failure_cause, filters.search, filters.sortKey, filters.sortDir])
+  }, [filters.date_from, filters.date_to, filters.line, filters.shift, filters.device, filters.failure_cause, debouncedSearch, filters.search_field, filters.sortKey, filters.sortDir])
 
-  const filtered = useMemo(() => {
-    const q = filters.search.trim().toLowerCase()
-    if (!q) return logs
-    return logs.filter((l) => {
-      const hay = [l.line?.name, l.shift?.name, l.device?.name, l.failure_cause?.title, l.failure_description, l.repair_description, l.date].join(' ').toLowerCase()
-      return hay.includes(q)
-    })
-  }, [logs, filters.search])
+  const filtered = logs
 
   const sorted = useMemo(() => {
     const arr = [...filtered]
@@ -116,6 +136,19 @@ export function useReportState(initial?: Partial<ReportFilters>, pageSizeInit = 
   }, [])
 
   const setSearch = useCallback((v: string) => setFilters((p) => ({ ...p, search: v })), [])
+  const setSearchField = useCallback((v: string) => setFilters((p) => ({ ...p, search_field: v })), [])
+  const commitSearchNow = useCallback((v?: string) => {
+    if (v !== undefined) {
+      setFilters((p) => ({ ...p, search: v }))
+      setDebouncedSearch(v.trim())
+    } else {
+      setDebouncedSearch((prev) => prev)
+      setFilters((p) => {
+        setDebouncedSearch(p.search.trim())
+        return p
+      })
+    }
+  }, [])
   const setSort = useCallback((k: SortKey, dir?: SortDir) => {
     setFilters((p) => ({ ...p, sortKey: k, sortDir: dir ?? (p.sortKey === k && p.sortDir === 'desc' ? 'asc' : 'desc') }))
   }, [])
@@ -124,7 +157,10 @@ export function useReportState(initial?: Partial<ReportFilters>, pageSizeInit = 
     const [f, t] = presetBounds(key)
     setFilters((p) => ({ ...p, date_from: f, date_to: t }))
   }, [])
-  const clearFilters = useCallback(() => setFilters(defaultFilters()), [])
+  const clearFilters = useCallback(() => {
+    setFilters(defaultFilters())
+    setDebouncedSearch('')
+  }, [])
 
   const chips = useMemo(() => {
     const c: { label: string; value: string; onRemove: () => void }[] = []
@@ -138,5 +174,5 @@ export function useReportState(initial?: Partial<ReportFilters>, pageSizeInit = 
 
   const hasActiveFilters = chips.length > 0 || filters.date_from !== defaultFilters().date_from || filters.date_to !== defaultFilters().date_to
 
-  return { filters, setFilters, setFilter, setSearch, setSort, applyPreset, logs, filtered, sorted, paginated, loading, error, page, setPage, pageSize, setPageSize, totalCount, totalPages, reload, chips, hasActiveFilters, clearFilters }
+  return { filters, setFilters, setFilter, setSearch, setSearchField, commitSearchNow, debouncedSearch, hasLoadedOnce, setSort, applyPreset, logs, filtered, sorted, paginated, loading, error, page, setPage, pageSize, setPageSize, totalCount, totalPages, reload, chips, hasActiveFilters, clearFilters }
 }

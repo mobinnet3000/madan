@@ -4,7 +4,7 @@ import { htmlToPdf } from './printer'
 import type { PdfChartConfig, PdfCoverConfig, PdfFilterConfig, PdfKpiConfig, PdfRenderOptions, PdfTableConfig } from './types'
 
 function mergeDefaults(opts: Partial<PdfRenderOptions>): PdfRenderOptions {
-  const branding = { factoryName: '', primaryColor: '#1e3a5f', ...(opts.branding ?? {}) }
+  const branding = { factoryName: 'معدنکو — سامانه جامع پایش معدن', logoUrl: '/madanco-logo.png', primaryColor: '#1e3a5f', ...(opts.branding ?? {}) }
   const style = { ...DEFAULT_STYLE, ...(opts.style ?? {}) }
   const page = { ...DEFAULT_PAGE, ...(opts.page ?? {}), margins: { ...DEFAULT_PAGE.margins, ...(opts.page?.margins ?? {}) } }
   const headerBase = {
@@ -23,6 +23,7 @@ function mergeDefaults(opts: Partial<PdfRenderOptions>): PdfRenderOptions {
     branding,
     showPageNumbers: true,
     showPrintDate: true,
+    footnote: 'تمامی حقوق مادی و معنوی برای شرکت محاسبات، عملیات، داده، ارزیابی نوین (معدنکو) محفوظ است.',
   }
   const footer = { ...footerBase, ...(opts.footer ?? {}), branding }
   return {

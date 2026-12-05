@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { beginDbRequest, endDbRequest } from './loadingStore'
 
 export const TOKEN_KEY = 'madan_token'
 
@@ -21,7 +22,7 @@ export const api = axios.create({
   timeout: 30000,
 })
 
-// الصاق توکن به همه درخواست‌ها
+// الصاق توکن به همه درخواست‌ها و ردیابی لودینگ پایگاه داده
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem(TOKEN_KEY)
   if (token) {
@@ -31,12 +32,25 @@ api.interceptors.request.use((config) => {
   if (config.data instanceof FormData) {
     delete (config.headers as any)['Content-Type']
   }
+  const silent = Boolean((config.headers as any)?.['X-Silent-Loader'])
+  if (!silent) {
+    ;(config as any)._trackLoading = true
+    beginDbRequest()
+  }
   return config
 })
 
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    if ((response.config as any)?._trackLoading) {
+      endDbRequest()
+    }
+    return response
+  },
   (error) => {
+    if ((error.config as any)?._trackLoading) {
+      endDbRequest()
+    }
     if (error.response?.status === 401) {
       localStorage.removeItem(TOKEN_KEY)
     }

@@ -668,6 +668,8 @@ class FactoryTabWidgetForm(forms.ModelForm):
             "stat_table": '{"sources": ["out", "in"], "stats": ["sum", "avg", "min", "max", "count"]}',
             "group_table": '{"group_by": "line", "fields": ["in.feed"], "stats": ["sum", "avg"]}',
             "chart": '{"chart": "bar", "group_by": "date", "value": {"field": "in.feed", "stat": "sum"}}',
+            "filtered_list": '{"columns": [], "rules": [], "match": "all", "search": "", "sort_by": "meta.date", "sort_dir": "desc", "limit": 500, "show_summary": true}',
+            "flowsheet": '{"canvas": {"width": 1200, "height": 680, "direction": "rtl", "show_grid": true}, "zones": [], "nodes": [{"id": "n1", "label": "سنگ‌شکن فکی", "icon": "jaw_crusher", "x": 850, "y": 140, "callout": {"enabled": true, "position": "bottom", "rows": []}}], "edges": []}',
         }.get(wtype, '{"cards": [{"kind": "count"}]}')
 
 class FactoryTabWidgetInline(admin.StackedInline):

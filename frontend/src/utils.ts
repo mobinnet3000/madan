@@ -223,6 +223,141 @@ export function todayISO(): string {
   return local.toISOString().split('T')[0]
 }
 
+export const JALALI_QUARTER_LABELS = [
+  'سه‌ماهه اول (بهار)',
+  'سه‌ماهه دوم (تابستان)',
+  'سه‌ماهه سوم (پاییز)',
+  'سه‌ماهه چهارم (زمستان)',
+] as const
+
+export function toFaDigits(v: string | number): string {
+  return String(v).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[Number(d)])
+}
+
+export function currentJalaliYM(): { jy: number; jm: number } {
+  const j = toJalali(todayISO())
+  return j ? { jy: j[0], jm: j[1] } : { jy: 1404, jm: 1 }
+}
+
+export function shiftJalaliMonth(jy: number, jm: number, delta: number): { jy: number; jm: number } {
+  const total = jy * 12 + (jm - 1) + delta
+  const nextY = Math.floor(total / 12)
+  const nextM = ((total % 12) + 12) % 12 + 1
+  return { jy: nextY, jm: nextM }
+}
+
+/** بازه ۱ تا آخرین روز ماه شمسی مشخص */
+export function jalaliMonthRange(jy: number, jm: number): { date_from: string; date_to: string } {
+  const lastDay = jalaliDaysInMonth(jy, jm)
+  return {
+    date_from: jalaliToIso(jy, jm, 1),
+    date_to: jalaliToIso(jy, jm, lastDay),
+  }
+}
+
+/** بازه ۱ تا آخرین روز (۳۰/۳۱/۲۹) ماه شمسی جاری به فرمت ISO میلادی */
+export function currentJalaliMonthRange(): { date_from: string; date_to: string } {
+  const { jy, jm } = currentJalaliYM()
+  return jalaliMonthRange(jy, jm)
+}
+
+/** بازه فصل سه‌ماهه شمسی (q از 1 تا 4) */
+export function jalaliQuarterRange(jy: number, q: 1 | 2 | 3 | 4): { date_from: string; date_to: string } {
+  const startM = (q - 1) * 3 + 1
+  const endM = q * 3
+  return {
+    date_from: jalaliToIso(jy, startM, 1),
+    date_to: jalaliToIso(jy, endM, jalaliDaysInMonth(jy, endM)),
+  }
+}
+
+export function shiftJalaliQuarter(jy: number, q: 1 | 2 | 3 | 4, delta: number): { jy: number; q: 1 | 2 | 3 | 4 } {
+  const total = jy * 4 + (q - 1) + delta
+  const nextY = Math.floor(total / 4)
+  const nextQ = (((total % 4) + 4) % 4 + 1) as 1 | 2 | 3 | 4
+  return { jy: nextY, q: nextQ }
+}
+
+export function rollingJalaliMonthsRange(monthsCount: number): { date_from: string; date_to: string } {
+  const cur = currentJalaliYM()
+  const start = shiftJalaliMonth(cur.jy, cur.jm, -(monthsCount - 1))
+  return {
+    date_from: jalaliToIso(start.jy, start.jm, 1),
+    date_to: jalaliToIso(cur.jy, cur.jm, jalaliDaysInMonth(cur.jy, cur.jm)),
+  }
+}
+
+export function jalaliYearRange(jy: number): { date_from: string; date_to: string } {
+  return {
+    date_from: jalaliToIso(jy, 1, 1),
+    date_to: jalaliToIso(jy, 12, jalaliDaysInMonth(jy, 12)),
+  }
+}
+
+export type DetectedJalaliPeriod =
+  | { kind: 'all' }
+  | { kind: 'month'; jy: number; jm: number; isCurrent: boolean; isPrev: boolean; label: string }
+  | { kind: 'quarter'; jy: number; q: 1 | 2 | 3 | 4; isCurrent: boolean; isPrev: boolean; label: string }
+  | { kind: 'rolling3'; label: string }
+  | { kind: 'year'; jy: number; isCurrent: boolean; label: string }
+  | { kind: 'custom' }
+
+export function detectJalaliPeriod(dateFrom?: string, dateTo?: string): DetectedJalaliPeriod {
+  if (!dateFrom && !dateTo) return { kind: 'all' }
+  const cur = currentJalaliYM()
+  const prevM = shiftJalaliMonth(cur.jy, cur.jm, -1)
+  const curQ = (Math.floor((cur.jm - 1) / 3) + 1) as 1 | 2 | 3 | 4
+  const prevQ = shiftJalaliQuarter(cur.jy, curQ, -1)
+
+  if (dateFrom && dateTo) {
+    const jf = toJalali(dateFrom)
+    const jt = toJalali(dateTo)
+    if (jf && jt && jf[2] === 1 && jt[2] === jalaliDaysInMonth(jt[0], jt[1])) {
+      // یک ماه کامل شمسی
+      if (jf[0] === jt[0] && jf[1] === jt[1]) {
+        const jy = jf[0]
+        const jm = jf[1]
+        return {
+          kind: 'month',
+          jy,
+          jm,
+          isCurrent: jy === cur.jy && jm === cur.jm,
+          isPrev: jy === prevM.jy && jm === prevM.jm,
+          label: `${PERSIAN_MONTHS[jm - 1]} ${toFaDigits(jy)}`,
+        }
+      }
+      // یک فصل سه‌ماهه شمسی
+      if (jf[0] === jt[0] && jf[1] % 3 === 1 && jt[1] === jf[1] + 2) {
+        const jy = jf[0]
+        const q = ((jf[1] - 1) / 3 + 1) as 1 | 2 | 3 | 4
+        return {
+          kind: 'quarter',
+          jy,
+          q,
+          isCurrent: jy === cur.jy && q === curQ,
+          isPrev: jy === prevQ.jy && q === prevQ.q,
+          label: `${JALALI_QUARTER_LABELS[q - 1]} ${toFaDigits(jy)}`,
+        }
+      }
+      // یک سال کامل شمسی
+      if (jf[0] === jt[0] && jf[1] === 1 && jt[1] === 12) {
+        return {
+          kind: 'year',
+          jy: jf[0],
+          isCurrent: jf[0] === cur.jy,
+          label: `کل سال ${toFaDigits(jf[0])}`,
+        }
+      }
+      // ۳ ماه اخیر منتهی به این ماه
+      const r3 = rollingJalaliMonthsRange(3)
+      if (dateFrom === r3.date_from && dateTo === r3.date_to) {
+        return { kind: 'rolling3', label: '۳ ماه اخیر' }
+      }
+    }
+  }
+  return { kind: 'custom' }
+}
+
 export type ReportRange = 'daily' | 'weekly' | 'monthly' | 'custom'
 
 export function rangeBounds(

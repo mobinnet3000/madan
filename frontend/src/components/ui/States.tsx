@@ -1,16 +1,12 @@
 import { Loader2, Inbox, AlertTriangle } from 'lucide-react'
+import MiningLoader from './MiningLoader'
 
 export function Spinner({ className = '' }: { className?: string }) {
   return <Loader2 className={`animate-spin ${className}`} />
 }
 
-export function Loading({ label = 'در حال بارگذاری...' }: { label?: string }) {
-  return (
-    <div className="flex flex-col items-center justify-center gap-4 py-24 text-ink-400 dark:text-slate-400">
-      <Spinner className="h-8 w-8 text-brand-500" />
-      <span className="text-sm font-medium">{label}</span>
-    </div>
-  )
+export function Loading({ label = 'در حال بارگذاری اطلاعات معدن...' }: { label?: string }) {
+  return <MiningLoader variant="card" label={label} />
 }
 
 export function Skeleton({ className = '' }: { className?: string }) {
@@ -32,17 +28,18 @@ export function CardSkeleton() {
   )
 }
 
-export function TableSkeleton({ rows = 5, columns = 6 }: { rows?: number; columns?: number }) {
+export function TableSkeleton({ rows = 5, columns = 6, label = 'در حال دریافت داده‌ها از پایگاه داده...' }: { rows?: number; columns?: number; label?: string }) {
   return (
     <div className="card overflow-hidden">
-      <div className="border-b border-ink-100 bg-ink-50/60 px-4 py-3">
+      <MiningLoader variant="bar" label={label} />
+      <div className="border-b border-ink-100 bg-ink-50/60 px-4 py-3 dark:border-slate-800 dark:bg-slate-800/50">
         <div className="flex gap-4">
           {Array.from({ length: columns }).map((_, j) => (
             <Skeleton key={j} className="h-4 flex-1" />
           ))}
         </div>
       </div>
-      <div className="divide-y divide-ink-100 px-4">
+      <div className="divide-y divide-ink-100 px-4 dark:divide-slate-800">
         {Array.from({ length: rows }).map((_, i) => (
           <div key={i} className="flex gap-4 py-3">
             {Array.from({ length: columns }).map((__, j) => (
@@ -102,13 +99,6 @@ export function ErrorBanner({
   )
 }
 
-export function PageLoader() {
-  return (
-    <div className="flex min-h-[320px] items-center justify-center">
-      <div className="flex flex-col items-center gap-4">
-        <div className="h-10 w-10 animate-spin rounded-full border-4 border-ink-200 border-t-brand-500 dark:border-slate-700 dark:border-t-brand-400" />
-        <span className="text-xs font-medium text-ink-400 dark:text-slate-500">در حال بارگذاری...</span>
-      </div>
-    </div>
-  )
+export function PageLoader({ label = 'در حال آماده‌سازی سامانه معدن...' }: { label?: string }) {
+  return <MiningLoader variant="page" label={label} />
 }

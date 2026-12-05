@@ -22,7 +22,8 @@ import {
   type TabFieldMode,
 } from '../../types'
 import { TAB_COLOR_BG, tabColorBg, tabIcon } from '../../utils/tabIcons'
-import SqlLookupBuilder from './SqlLookupBuilder'
+import SqlLookupBuilder, { OutputErrorPolicyPicker } from './SqlLookupBuilder'
+import type { OutputConditions } from '../../types'
 
 type TabInput = {
   id?: number; key: string; name: string
@@ -32,7 +33,7 @@ type TabInput = {
 }
 type TabOutput = {
   id?: number; key: string; name: string; unit: string; formula: string; order: number
-  conditions?: { lines?: number[]; on_error?: 'error' | 'store_error' }
+  conditions?: OutputConditions
 }
 
 const emptyInput = (order: number): TabInput => ({
@@ -275,11 +276,25 @@ export default function TabSettingsPanel({ tabId, onChanged }: { tabId: number; 
     const cleanOutputs = outputs
       .filter((o) => o.key.trim() || o.name.trim())
       .map((o) => {
-        const nextCond: { lines?: number[]; on_error?: 'error' | 'store_error' } = {}
-        if ((o.conditions?.lines?.length ?? 0) > 0) nextCond.lines = o.conditions!.lines
-        if (o.conditions?.on_error === 'store_error') nextCond.on_error = 'store_error'
+        const nextCond: OutputConditions = {}
+        const c = o.conditions ?? {}
+        if ((c.lines?.length ?? 0) > 0) nextCond.lines = c.lines
+        if (c.on_error && c.on_error !== 'error') nextCond.on_error = c.on_error
+        const msg = (c.error_message ?? '').trim()
+        if (msg && (!c.on_error || c.on_error === 'error' || c.on_error === 'store_error')) {
+          nextCond.error_message = msg
+        }
+        if (c.on_error === 'custom') {
+          nextCond.error_value = (c.error_value ?? '').trim()
+        }
         return { ...o, conditions: nextCond }
       })
+    for (const o of cleanOutputs) {
+      if (o.conditions?.on_error === 'custom' && !(o.conditions.error_value ?? '').trim()) {
+        notify(`خروجی «${o.name || o.key}»: در حالت مقدار جایگزین، وارد کردن مقدار دلخواه الزامی است`, 'error')
+        return
+      }
+    }
     const seen = new Set<string>()
     for (const i of cleanInputs) {
       if (!i.key.trim()) { notify('همه ورودی‌ها باید کلید داشته باشند', 'error'); return }
@@ -611,37 +626,13 @@ export default function TabSettingsPanel({ tabId, onChanged }: { tabId: number; 
                   currentInputs={inputs}
                   currentOutputs={outputs}
                   onInsert={(expr) => insertAt(idx, expr)}
-                  onErrorMode={out.conditions?.on_error ?? 'error'}
-                  onChangeErrorMode={(mode) =>
-                    setOutput(idx, {
-                      conditions: {
-                        ...(out.conditions ?? {}),
-                        on_error: mode === 'store_error' ? 'store_error' : undefined,
-                      },
-                    })
-                  }
+                  outputConditions={out.conditions}
+                  onChangeOutputConditions={(next) => setOutput(idx, { conditions: next })}
                 />
-                <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-                  <label className="text-[11px] font-semibold text-ink-600 dark:text-slate-300">
-                    رفتار هنگام برقرار نبودن شرط بین‌تبی / خطا:
-                  </label>
-                  <select
-                    className="input !h-8 w-auto min-w-[260px] !py-0 text-[11px]"
-                    value={out.conditions?.on_error ?? 'error'}
-                    onChange={(e) => {
-                      const mode = e.target.value as 'error' | 'store_error'
-                      setOutput(idx, {
-                        conditions: {
-                          ...(out.conditions ?? {}),
-                          on_error: mode === 'store_error' ? 'store_error' : undefined,
-                        },
-                      })
-                    }}
-                  >
-                    <option value="error">خطا بده و کلاً رکورد ثبت نشود (پیش‌فرض)</option>
-                    <option value="store_error">رکورد ثبت شود و خطا به‌عنوان مقدار خروجی ذخیره شود</option>
-                  </select>
-                </div>
+                <OutputErrorPolicyPicker
+                  conditions={out.conditions}
+                  onChange={(next) => setOutput(idx, { conditions: next })}
+                />
                 <LineConditionPicker
                   lines={selectedFactory?.lines ?? []}
                   selectedLineIds={out.conditions?.lines}

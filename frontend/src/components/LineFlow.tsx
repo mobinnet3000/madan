@@ -125,7 +125,7 @@ export default function LineFlow({ line, onEditDevice }: { line: ProductionLine;
           <span className="chip">{line.template_name}</span>
         </div>
         <span className="text-xs text-ink-400">
-          {devices.length} دستگاه · مسیر فرآوری
+          {devices.length} دستگاه · مسیر تجهیزات
         </span>
       </div>
 

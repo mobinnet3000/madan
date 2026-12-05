@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Calendar, ChevronRight, ChevronLeft, X } from 'lucide-react'
 import {
   isoToJalaliParts,
@@ -52,75 +53,37 @@ export default function JalaliDateInput({ value, onChange, allowEmpty = true, cl
   const popupRef = useRef<HTMLDivElement>(null)
 
   const [popupStyle, setPopupStyle] = useState<React.CSSProperties>({
-    position: 'absolute',
-    top: 'calc(100% + 4px)',
-    right: 0,
-    zIndex: 60,
+    position: 'fixed',
+    top: '-9999px',
+    left: '-9999px',
+    zIndex: 120,
   })
 
   const updatePosition = useCallback(() => {
     if (!wrapRef.current) return
-    const wrapEl = wrapRef.current
-    const wrapRect = wrapEl.getBoundingClientRect()
+    const wrapRect = wrapRef.current.getBoundingClientRect()
+    const popupWidth = popupRef.current?.offsetWidth || 264
+    const popupHeight = popupRef.current?.offsetHeight || 312
 
-    // Find the enclosing boundary element (modal body, dialog, card widget, or viewport)
-    let boundaryEl: HTMLElement | null = null
-    let curr = wrapEl.parentElement
-    while (curr && curr !== document.body) {
-      const s = window.getComputedStyle(curr)
-      const isOverflow = /(auto|scroll|hidden)/.test(s.overflow + s.overflowX + s.overflowY)
-      const isDialogOrCard =
-        curr.getAttribute('role') === 'dialog' ||
-        curr.classList.contains('card-glass') ||
-        curr.classList.contains('card')
-      if (isOverflow || isDialogOrCard) {
-        boundaryEl = curr
-        break
-      }
-      curr = curr.parentElement
-    }
+    // قرارگیری افقی در RTL: هم‌راستا با لبه راست ورودی و محدود به عرض صفحه
+    const maxLeft = Math.max(8, window.innerWidth - popupWidth - 8)
+    const naturalLeft = wrapRect.right - popupWidth
+    const left = Math.max(8, Math.min(maxLeft, naturalLeft))
 
-    const bRect = boundaryEl
-      ? boundaryEl.getBoundingClientRect()
-      : { left: 8, right: window.innerWidth - 8, top: 8, bottom: window.innerHeight - 8 }
+    // قرارگیری عمودی بدون بریده شدن در لبه پایین یا کانتینرهای با overflow
+    const spaceBelow = window.innerHeight - wrapRect.bottom - 8
+    const spaceAbove = wrapRect.top - 8
+    const openUpward = spaceBelow < popupHeight && spaceAbove > spaceBelow
 
-    const margin = 10
-    const bLeft = Math.max(bRect.left + margin, 8)
-    const bRight = Math.min(bRect.right - margin, window.innerWidth - 8)
-    const bTop = Math.max(bRect.top + margin, 8)
-    const bBottom = Math.min(bRect.bottom - margin, window.innerHeight - 8)
-
-    const popupWidth = popupRef.current?.offsetWidth || 260
-    const popupHeight = popupRef.current?.offsetHeight || 310
-
-    // Natural RTL offset (right-aligned to wrapEl):
-    // wrapRect.left + xNatural + popupWidth = wrapRect.right
-    // => xNatural = wrapRect.width - popupWidth
-    const xNatural = wrapRect.width - popupWidth
-
-    // Allowed X range relative to wrapEl.left so popup stays strictly inside [bLeft, bRight]:
-    const minX = bLeft - wrapRect.left
-    const maxX = bRight - popupWidth - wrapRect.left
-
-    let x = xNatural
-    if (minX <= maxX) {
-      x = Math.max(minX, Math.min(maxX, xNatural))
-    } else {
-      x = minX
-    }
-
-    // Vertical placement:
-    const spaceBelow = bBottom - wrapRect.bottom
-    const spaceAbove = wrapRect.top - bTop
-    const isUpward = spaceBelow < popupHeight && spaceAbove > spaceBelow
+    const top = openUpward
+      ? Math.max(8, wrapRect.top - popupHeight - 4)
+      : Math.min(wrapRect.bottom + 4, Math.max(8, window.innerHeight - popupHeight - 8))
 
     setPopupStyle({
-      position: 'absolute',
-      left: `${Math.round(x)}px`,
-      ...(isUpward
-        ? { bottom: 'calc(100% + 4px)', top: 'auto' }
-        : { top: 'calc(100% + 4px)', bottom: 'auto' }),
-      zIndex: 60,
+      position: 'fixed',
+      left: `${Math.round(left)}px`,
+      top: `${Math.round(top)}px`,
+      zIndex: 120,
     })
   }, [])
 
@@ -150,16 +113,21 @@ export default function JalaliDateInput({ value, onChange, allowEmpty = true, cl
   useEffect(() => {
     if (!open) return
     const onDown = (e: MouseEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false)
+      const target = e.target as Node
+      if (wrapRef.current?.contains(target) || popupRef.current?.contains(target)) return
+      setOpen(false)
     }
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false)
+      if (e.key === 'Escape') {
+        e.stopPropagation()
+        setOpen(false)
+      }
     }
     document.addEventListener('mousedown', onDown)
-    document.addEventListener('keydown', onKey)
+    document.addEventListener('keydown', onKey, true)
     return () => {
       document.removeEventListener('mousedown', onDown)
-      document.removeEventListener('keydown', onKey)
+      document.removeEventListener('keydown', onKey, true)
     }
   }, [open])
 
@@ -235,56 +203,60 @@ export default function JalaliDateInput({ value, onChange, allowEmpty = true, cl
         )}
       </div>
 
-      {open && (
-        <div
-          ref={popupRef}
-          style={popupStyle}
-          className="w-[260px] rounded-2xl border border-ink-200 bg-white p-3 shadow-2xl dark:border-slate-700 dark:bg-slate-900"
-        >
-          <div className="mb-2 flex items-center justify-between">
-            <button type="button" className="btn-ghost !h-8 !w-8 !p-0" onClick={() => go(-1)} title="ماه قبل"><ChevronRight className="h-4 w-4" /></button>
-            <div className="text-sm font-bold text-ink-800 dark:text-slate-100">
-              {PERSIAN_MONTHS[view.jm - 1]} {toFa(view.jy)}
+      {open &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            ref={popupRef}
+            style={popupStyle}
+            dir="rtl"
+            className="w-[264px] rounded-2xl border border-ink-200 bg-white p-3 shadow-2xl dark:border-slate-700 dark:bg-slate-900"
+          >
+            <div className="mb-2 flex items-center justify-between">
+              <button type="button" className="btn-ghost !h-8 !w-8 !p-0" onClick={() => go(-1)} title="ماه قبل"><ChevronRight className="h-4 w-4" /></button>
+              <div className="text-sm font-bold text-ink-800 dark:text-slate-100">
+                {PERSIAN_MONTHS[view.jm - 1]} {toFa(view.jy)}
+              </div>
+              <button type="button" className="btn-ghost !h-8 !w-8 !p-0" onClick={() => go(1)} title="ماه بعد"><ChevronLeft className="h-4 w-4" /></button>
             </div>
-            <button type="button" className="btn-ghost !h-8 !w-8 !p-0" onClick={() => go(1)} title="ماه بعد"><ChevronLeft className="h-4 w-4" /></button>
-          </div>
 
-          <div className="mb-1 grid grid-cols-7 text-center text-[11px] font-bold text-ink-400 dark:text-slate-500">
-            {WEEKS.map((w) => <span key={w}>{w}</span>)}
-          </div>
-          <div className="grid grid-cols-7 gap-0.5 text-center">
-            {cells.map((d, i) =>
-              d == null ? (
-                <span key={i} />
-              ) : (
-                <button
-                  key={i}
-                  type="button"
-                  onClick={() => commit(view.jy, view.jm, d)}
-                  className={`h-8 w-full rounded-lg text-xs font-medium transition ${
-                    isSelected(d)
-                      ? 'bg-brand-500 text-white'
-                      : isToday(d)
-                        ? 'bg-brand-50 text-brand-700 dark:bg-brand-950/40 dark:text-brand-300'
-                        : 'text-ink-700 hover:bg-ink-100 dark:text-slate-200 dark:hover:bg-slate-800'
-                  }`}
-                >
-                  {toFa(d)}
-                </button>
-              ),
-            )}
-          </div>
+            <div className="mb-1 grid grid-cols-7 text-center text-[11px] font-bold text-ink-400 dark:text-slate-500">
+              {WEEKS.map((w) => <span key={w}>{w}</span>)}
+            </div>
+            <div className="grid grid-cols-7 gap-0.5 text-center">
+              {cells.map((d, i) =>
+                d == null ? (
+                  <span key={i} />
+                ) : (
+                  <button
+                    key={i}
+                    type="button"
+                    onClick={() => commit(view.jy, view.jm, d)}
+                    className={`h-8 w-full rounded-lg text-xs font-medium transition ${
+                      isSelected(d)
+                        ? 'bg-brand-500 text-white'
+                        : isToday(d)
+                          ? 'bg-brand-50 text-brand-700 dark:bg-brand-950/40 dark:text-brand-300'
+                          : 'text-ink-700 hover:bg-ink-100 dark:text-slate-200 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    {toFa(d)}
+                  </button>
+                ),
+              )}
+            </div>
 
-          <div className="mt-2 flex items-center justify-between border-t border-ink-100 pt-2 dark:border-slate-700">
-            <button type="button" className="btn-ghost !h-8 !px-3 text-xs" onClick={() => today && commit(today.jy, today.jm, today.jd)}>
-              امروز
-            </button>
-            <span className="text-[11px] text-ink-400 dark:text-slate-500">
-              {parts ? fa(parts.jy, parts.jm, parts.jd) : '—'}
-            </span>
-          </div>
-        </div>
-      )}
+            <div className="mt-2 flex items-center justify-between border-t border-ink-100 pt-2 dark:border-slate-700">
+              <button type="button" className="btn-ghost !h-8 !px-3 text-xs" onClick={() => today && commit(today.jy, today.jm, today.jd)}>
+                امروز
+              </button>
+              <span className="text-[11px] text-ink-400 dark:text-slate-500">
+                {parts ? fa(parts.jy, parts.jm, parts.jd) : '—'}
+              </span>
+            </div>
+          </div>,
+          document.body,
+        )}
     </div>
   )
 }

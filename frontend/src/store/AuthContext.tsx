@@ -14,6 +14,7 @@ interface AuthContextValue {
   loading: boolean
   login: (username: string, password: string) => Promise<UserProfile>
   logout: () => Promise<void>
+  refreshUser: () => Promise<UserProfile | null>
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
@@ -21,6 +22,18 @@ const AuthContext = createContext<AuthContextValue | null>(null)
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<UserProfile | null>(null)
   const [loading, setLoading] = useState(true)
+
+  const refreshUser = useCallback(async () => {
+    const token = getToken()
+    if (!token) return null
+    try {
+      const u = await fetchMe()
+      setUser(u)
+      return u
+    } catch {
+      return null
+    }
+  }, [])
 
   useEffect(() => {
     const token = getToken()
@@ -49,7 +62,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout }}>
+    <AuthContext.Provider value={{ user, loading, login, logout, refreshUser }}>
       {children}
     </AuthContext.Provider>
   )
