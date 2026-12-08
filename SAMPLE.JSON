@@ -1018,6 +1018,23 @@
     "config": {
       "cards": [
         {
+          "key": "k8",
+          "kind": "stat",
+          "label": "خط خردایش",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "105"
+            }
+          ],
+          "match": "any"
+        },
+        {
           "key": "k1",
           "kind": "stat",
           "label": "کد 105",
@@ -1154,6 +1171,31 @@
     "is_active": true,
     "config": {
       "cards": [
+        {
+          "key": "k8",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن خط خردایش",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "105"
+            }
+          ],
+          "match": "any"
+        },
         {
           "key": "k1",
           "kind": "stat",
@@ -1388,6 +1430,23 @@
     "config": {
       "cards": [
         {
+          "key": "k11",
+          "kind": "stat",
+          "label": "خط نرمایش",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "110"
+            }
+          ],
+          "match": "any"
+        },
+        {
           "key": "k1",
           "kind": "stat",
           "label": "کد 110",
@@ -1575,6 +1634,31 @@
     "is_active": true,
     "config": {
       "cards": [
+        {
+          "key": "k11",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن خط نرمایش",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "110"
+            }
+          ],
+          "match": "any"
+        },
         {
           "key": "k1",
           "kind": "stat",
@@ -1884,6 +1968,23 @@
     "config": {
       "cards": [
         {
+          "key": "k6",
+          "kind": "stat",
+          "label": "تغلیظ",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "115"
+            }
+          ],
+          "match": "any"
+        },
+        {
           "key": "k1",
           "kind": "stat",
           "label": "کد 115 (پمپ)",
@@ -1986,6 +2087,31 @@
     "is_active": true,
     "config": {
       "cards": [
+        {
+          "key": "k6",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن تغلیظ",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "115"
+            }
+          ],
+          "match": "any"
+        },
         {
           "key": "k1",
           "kind": "stat",
@@ -2170,6 +2296,23 @@
     "config": {
       "cards": [
         {
+          "key": "k3",
+          "kind": "stat",
+          "label": "موتورخانه و دیزل ژنراتور",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "120"
+            }
+          ],
+          "match": "any"
+        },
+        {
           "key": "k1",
           "kind": "stat",
           "label": "کد 120CS01",
@@ -2221,6 +2364,31 @@
     "is_active": true,
     "config": {
       "cards": [
+        {
+          "key": "k3",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن موتورخانه و دیزل ژنراتور",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "120"
+            }
+          ],
+          "match": "any"
+        },
         {
           "key": "k1",
           "kind": "stat",
@@ -2330,6 +2498,23 @@
     "config": {
       "cards": [
         {
+          "key": "k3",
+          "kind": "stat",
+          "label": "ترنسپورت صنعتی و وسایل نقلیه",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "125"
+            }
+          ],
+          "match": "any"
+        },
+        {
           "key": "k1",
           "kind": "stat",
           "label": "کد 125ZL",
@@ -2381,6 +2566,31 @@
     "is_active": true,
     "config": {
       "cards": [
+        {
+          "key": "k3",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن ترنسپورت صنعتی و وسایل نقلیه",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "125"
+            }
+          ],
+          "match": "any"
+        },
         {
           "key": "k1",
           "kind": "stat",
@@ -2489,6 +2699,23 @@
     "is_active": true,
     "config": {
       "cards": [
+        {
+          "key": "k8",
+          "kind": "stat",
+          "label": "آبگیری",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "130"
+            }
+          ],
+          "match": "any"
+        },
         {
           "key": "k1",
           "kind": "stat",
@@ -2626,6 +2853,31 @@
     "is_active": true,
     "config": {
       "cards": [
+        {
+          "key": "k8",
+          "kind": "stat",
+          "label": "قیمت به ازای هر تن آبگیری",
+          "field": "out.sum",
+          "stat": "sum",
+          "sub_stats": [],
+          "operations": [
+            {
+              "op": "/",
+              "source": "number",
+              "value": 9384
+            }
+          ],
+          "on_error": "empty",
+          "unit": "ریال",
+          "rules": [
+            {
+              "field": "in.code",
+              "op": "starts_with",
+              "value": "130"
+            }
+          ],
+          "match": "any"
+        },
         {
           "key": "k1",
           "kind": "stat",
