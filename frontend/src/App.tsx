@@ -9,6 +9,7 @@ import { PageLoader } from './components/ui/States'
 import { GlobalMiningRequestLoader } from './components/ui/MiningLoader'
 import Sidebar from './components/layout/Sidebar'
 import Topbar from './components/layout/Topbar'
+import MobileBottomNav from './components/layout/MobileBottomNav'
 import Login from './components/layout/Login'
 import { COPYRIGHT_TEXT } from './constants'
 
@@ -76,8 +77,8 @@ function AppInner() {
       <div className="flex h-screen flex-col overflow-hidden bg-topo">
         <Sidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
         <Topbar onMenuClick={() => setSidebarOpen(true)} />
-        <main className="flex flex-1 flex-col overflow-y-auto">
-          <div className="mx-auto w-full max-w-7xl flex-1 px-4 py-5 sm:px-6 sm:py-6">
+        <main className="flex flex-1 flex-col overflow-y-auto pb-16 lg:pb-0">
+          <div className="mx-auto w-full max-w-7xl flex-1 px-3 py-4 sm:px-6 sm:py-6">
             <AnimatePresence>
               <Suspense fallback={<PageLoader />}>
                 <Routes location={location} key={location.pathname}>
@@ -99,6 +100,7 @@ function AppInner() {
             {COPYRIGHT_TEXT}
           </footer>
         </main>
+        <MobileBottomNav onMenuClick={() => setSidebarOpen(true)} />
       </div>
     </FactoryProvider>
   )

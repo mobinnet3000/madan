@@ -492,13 +492,8 @@ export default function BulkRecordModal({ open, onClose, tab, schema: propSchema
     }
   }
 
-  const openImportMapper = (sourceLabel: string, rawRows: (string | number)[][], date1904 = false) => {
+  const prepareSheetForImport = (rawRows: (string | number)[][]) => {
     let nonEmpty = rawRows.filter((r) => r.some((c) => String(c ?? '').trim() !== ''))
-    if (nonEmpty.length === 0) {
-      notify('سطر داده‌ای در فایل/متن یافت نشد', 'error')
-      return
-    }
-    // اگر سطر اول عنوان کلی فایل باشد (کمتر از ۲ سلول پر) و سطر بعدی سرستون جدول باشد، سطر عنوان را رد کن
     if (
       nonEmpty.length >= 2 &&
       !detectHasHeader(nonEmpty[0], excelConfig, availableFields) &&
@@ -507,9 +502,23 @@ export default function BulkRecordModal({ open, onClose, tab, schema: propSchema
       nonEmpty = nonEmpty.slice(1)
     }
     const maxCols = nonEmpty.reduce((m, r) => Math.max(m, r.length), 0)
-    const hasHeader = detectHasHeader(nonEmpty[0], excelConfig, availableFields)
+    const hasHeader = nonEmpty.length > 0 ? detectHasHeader(nonEmpty[0], excelConfig, availableFields) : false
     const headers = hasHeader ? nonEmpty[0].map((h) => String(h ?? '').trim()) : undefined
     const mapping = guessColumnMapping(headers, maxCols, excelConfig, availableFields)
+    return { nonEmpty, hasHeader, mapping }
+  }
+
+  const openImportMapper = (
+    sourceLabel: string,
+    rawRows: (string | number)[][],
+    date1904 = false,
+    sheetMeta?: { sheetNames: string[]; selectedSheet: string; sheetsData: Record<string, (string | number)[][]> },
+  ) => {
+    const { nonEmpty, hasHeader, mapping } = prepareSheetForImport(rawRows)
+    if (nonEmpty.length === 0) {
+      notify('سطر داده‌ای در فایل/متن یافت نشد', 'error')
+      return
+    }
 
     setPendingImport({
       sourceLabel,
@@ -519,6 +528,7 @@ export default function BulkRecordModal({ open, onClose, tab, schema: propSchema
       dateFormat: excelConfig.importDateFormat,
       saveAsDefault: false,
       date1904,
+      ...(sheetMeta || {}),
     })
   }
 
@@ -531,23 +541,43 @@ export default function BulkRecordModal({ open, onClose, tab, schema: propSchema
       const XLSX = await import('xlsx')
       const buffer = await file.arrayBuffer()
       const wb = XLSX.read(buffer, { type: 'array' })
-      const firstSheetName = wb.SheetNames[0]
-      if (!firstSheetName) {
+      if (!wb.SheetNames.length) {
         notify('شیت قابل خواندنی در فایل اکسل یافت نشد', 'error')
         return
       }
       const date1904 = Boolean(
         (wb.Workbook?.WBProps as { date1904?: boolean } | undefined)?.date1904,
       )
-      const sheet = wb.Sheets[firstSheetName]
-      const rawData: (string | number)[][] = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' })
 
-      if (!rawData || rawData.length === 0) {
+      const sheetsData: Record<string, (string | number)[][]> = {}
+      const nonEmptySheetNames: string[] = []
+      for (const sName of wb.SheetNames) {
+        const sheet = wb.Sheets[sName]
+        if (!sheet) continue
+        const rawJson: (string | number)[][] = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' })
+        const nonEmpty = rawJson.filter((r) => r.some((c) => String(c ?? '').trim() !== ''))
+        if (nonEmpty.length > 0) {
+          sheetsData[sName] = nonEmpty
+          nonEmptySheetNames.push(sName)
+        }
+      }
+
+      if (nonEmptySheetNames.length === 0) {
         notify('فایل اکسل خالی است', 'error')
         return
       }
 
-      openImportMapper(`فایل «${file.name}»`, rawData, date1904)
+      const initialSheet = nonEmptySheetNames[0]
+      openImportMapper(
+        `فایل «${file.name}»`,
+        sheetsData[initialSheet],
+        date1904,
+        {
+          sheetNames: nonEmptySheetNames,
+          selectedSheet: initialSheet,
+          sheetsData,
+        },
+      )
     } catch (err: any) {
       notify(`خطا در خواندن فایل اکسل: ${err.message}`, 'error')
     } finally {
@@ -1635,6 +1665,19 @@ export default function BulkRecordModal({ open, onClose, tab, schema: propSchema
             const headers = hasHeader ? prev.rawRows[0]?.map((h) => String(h ?? '').trim()) : undefined
             const mapping = guessColumnMapping(headers, maxCols, excelConfig, availableFields)
             return { ...prev, hasHeader, mapping }
+          })
+        }}
+        onSelectSheet={(sheetName) => {
+          setPendingImport((prev) => {
+            if (!prev || !prev.sheetsData?.[sheetName]) return prev
+            const { nonEmpty, hasHeader, mapping } = prepareSheetForImport(prev.sheetsData[sheetName])
+            return {
+              ...prev,
+              selectedSheet: sheetName,
+              rawRows: nonEmpty,
+              hasHeader,
+              mapping,
+            }
           })
         }}
         onConfirm={() => {

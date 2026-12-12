@@ -248,6 +248,9 @@ export interface PendingExcelImport {
   dateFormat: ExcelImportDateFormat
   saveAsDefault: boolean
   date1904?: boolean
+  sheetNames?: string[]
+  selectedSheet?: string
+  sheetsData?: Record<string, (string | number)[][]>
 }
 
 export function BulkImportMappingModal({
@@ -258,6 +261,7 @@ export function BulkImportMappingModal({
   fields,
   displayDateFormat,
   onToggleHeader,
+  onSelectSheet,
 }: {
   pending: PendingExcelImport | null
   setPending: React.Dispatch<React.SetStateAction<PendingExcelImport | null>>
@@ -266,6 +270,7 @@ export function BulkImportMappingModal({
   fields: BulkFieldMeta[]
   displayDateFormat: ExcelDateFormat
   onToggleHeader: (hasHeader: boolean) => void
+  onSelectSheet?: (sheetName: string) => void
 }) {
   if (!pending) return null
 
@@ -341,6 +346,29 @@ export function BulkImportMappingModal({
       }
     >
       <div className="space-y-3">
+        {pending.sheetNames && pending.sheetNames.length > 1 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-brand-200 bg-brand-50/70 p-3 dark:border-brand-900/40 dark:bg-brand-950/25">
+            <span className="text-xs font-bold text-brand-900 dark:text-brand-200">
+              این فایل دارای {pending.sheetNames.length} شیت است — شیت مورد نظر را انتخاب کنید:
+            </span>
+            <select
+              className="input !h-9 w-full sm:w-64 text-xs font-bold"
+              value={pending.selectedSheet || pending.sheetNames[0]}
+              onChange={(e) => onSelectSheet?.(e.target.value)}
+            >
+              {pending.sheetNames.map((name) => {
+                const total = pending.sheetsData?.[name]?.length ?? 0
+                const count = Math.max(0, total - (pending.hasHeader ? 1 : 0))
+                return (
+                  <option key={name} value={name}>
+                    {name} ({count} ردیف)
+                  </option>
+                )
+              })}
+            </select>
+          </div>
+        )}
+
         <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-700 dark:bg-slate-800/50 sm:grid-cols-2">
           <div>
             <label className="label text-xs font-bold">فرمت تاریخ در فایل اکسل</label>

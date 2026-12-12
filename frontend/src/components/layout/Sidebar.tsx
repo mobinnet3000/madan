@@ -48,7 +48,7 @@ export default function Sidebar({ open, onClose }: { open: boolean; onClose: () 
             animate={{ x: 0 }}
             exit={{ x: '100%' }}
             transition={{ type: 'spring', damping: 28, stiffness: 280 }}
-            className="absolute right-0 top-0 z-10 h-full w-72"
+            className="absolute right-0 top-0 z-10 h-full w-[82vw] max-w-72"
           >
             <aside
               className="flex h-full w-full flex-col border-l border-[#080d12]/50 shadow-2xl"

@@ -314,6 +314,68 @@ export default function Topbar({ onMenuClick }: { onMenuClick: () => void }) {
         </div>
       </div>
 
+      {/* نوار تب‌های فرعی برای موبایل */}
+      {activeParent && (
+        <div
+          className="flex items-center gap-1.5 overflow-x-auto no-scrollbar border-b border-[#0f1821]/10 px-3 py-2 lg:hidden"
+          style={{
+            background: 'linear-gradient(90deg, #f59e0b 0%, #efa73f 50%, #f59e0b 100%)',
+          }}
+        >
+          <NavLink
+            to={`/parent-tabs/${activeParent.id}`}
+            end
+            className={({ isActive }) =>
+              classNames(
+                'flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-black transition whitespace-nowrap',
+                isActive
+                  ? 'bg-[#0f1821] text-[#efa73f] shadow-sm'
+                  : 'text-[#0f1821] bg-black/5 hover:bg-black/10',
+              )
+            }
+          >
+            <LayoutGrid className="h-3.5 w-3.5" />
+            <span>{activeParent.name}</span>
+          </NavLink>
+          {activeParentChildren.map((child) => {
+            const CIcon = tabIcon(child.icon)
+            return (
+              <NavLink
+                key={child.id}
+                to={`/factory-tabs/${child.id}`}
+                className={({ isActive }) =>
+                  classNames(
+                    'flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-extrabold transition whitespace-nowrap',
+                    isActive
+                      ? 'bg-[#0f1821] text-[#efa73f] shadow-sm'
+                      : 'text-[#0f1821] bg-black/5 hover:bg-black/10',
+                  )
+                }
+              >
+                <CIcon className="h-3.5 w-3.5 shrink-0" />
+                <span>{child.name}</span>
+              </NavLink>
+            )
+          })}
+          {(activeParent.key === 'processing' || activeParent.name === 'فرآوری') && canLogs && (
+            <NavLink
+              to="/logs"
+              className={({ isActive }) =>
+                classNames(
+                  'flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-extrabold transition whitespace-nowrap',
+                  isActive
+                    ? 'bg-[#0f1821] text-[#efa73f] shadow-sm'
+                    : 'text-[#0f1821] bg-black/5 hover:bg-black/10',
+                )
+              }
+            >
+              <ClipboardList className="h-3.5 w-3.5 shrink-0" />
+              <span>توقفات خط تولید</span>
+            </NavLink>
+          )}
+        </div>
+      )}
+
       {/* 2. نوار منوی کهربایی اصلی الهام‌گرفته از تصاویر با سایه زیر کل نوار و ذوزنقه */}
       <div
         className="relative z-20 hidden lg:block"
