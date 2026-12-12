@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
-import { Plus, Pencil, Trash2, X, Filter, Loader2, Layers, BarChart3, ListChecks, Download, FileText, FileSpreadsheet, FileJson, Globe, ChevronDown, ChevronUp, Activity, Settings2, TableProperties, SlidersHorizontal, LayoutDashboard, Search, Table2, LayoutList, HelpCircle, Lock } from 'lucide-react'
+import { Plus, Pencil, Trash2, X, Filter, Loader2, Layers, BarChart3, ListChecks, Download, FileText, FileSpreadsheet, FileJson, Globe, ChevronDown, ChevronUp, Activity, Settings2, TableProperties, SlidersHorizontal, LayoutDashboard, Search, Table2, LayoutList, HelpCircle, Lock, RefreshCw } from 'lucide-react'
 import TabReportPanel from '../components/factoryTabs/TabReportPanel'
 import TabSettingsPanel from '../components/factoryTabs/TabSettingsPanel'
 import PdfReportExportModal from '../components/reports/PdfReportExportModal'
@@ -24,6 +24,7 @@ import { useAuth } from '../store/AuthContext'
 import { hasPerm, hasTabPerm } from '../constants'
 import { useToast } from '../components/ui/Toast'
 import {
+  bulkRecomputeTabRecords,
   createFactoryTabRecord,
   deleteFactoryTabRecord,
   fetchAllFactoryTabRecords,
@@ -120,6 +121,12 @@ export default function FactoryTabs() {
   const [searchField, setSearchField] = useState<string>('all')
   const [searchHelpOpen, setSearchHelpOpen] = useState(false)
   const [hasLoadedOnce, setHasLoadedOnce] = useState(false)
+  const [selectedRecordIds, setSelectedRecordIds] = useState<number[]>([])
+  const [recomputeOpen, setRecomputeOpen] = useState(false)
+  const [recomputeMode, setRecomputeMode] = useState<'selected' | 'range'>('range')
+  const [recomputeDateFrom, setRecomputeDateFrom] = useState('')
+  const [recomputeDateTo, setRecomputeDateTo] = useState('')
+  const [recomputeLoading, setRecomputeLoading] = useState(false)
   const loadAbortRef = useRef<AbortController | null>(null)
   const pageSize = viewSettings.daysPerPage
   const FLAT_PAGE_SIZE = 50
@@ -147,6 +154,7 @@ export default function FactoryTabs() {
       setCustomAggModes({})
     }
     setViewSettings(loadTabViewSettings(activeTabId))
+    setSelectedRecordIds([])
   }, [activeTabId])
 
   const updateViewSettings = useCallback((updater: (prev: TabViewSettings) => TabViewSettings) => {
@@ -932,7 +940,7 @@ export default function FactoryTabs() {
               </button>
               {showExportMenu && (
                 <div className="absolute left-0 z-50 mt-2 w-60 overflow-hidden rounded-2xl border border-[#e4ddd2] bg-white p-1.5 shadow-modal text-[#0f1821] dark:border-slate-700 dark:bg-slate-900 dark:text-white">
-                  <div className="px-3 py-2 text-[11px] font-bold text-slate-400">خروجی حرفه‌ای — همین فیلتر</div>
+                  <div className="px-3 py-2 text-[11px] font-bold text-slate-400">خروجی گزارش (بر اساس فیلتر فعلی)</div>
                   <button onClick={openCustomPdfBuilder} className="flex w-full items-center gap-2.5 rounded-xl bg-[#fae8ce]/60 px-3 py-2 text-xs font-black text-[#c92127] hover:bg-[#fae8ce] dark:bg-amber-950/30 dark:text-[#efa73f]">
                     <FileText className="h-4 w-4 text-[#c92127]" /> ساخت گزارش رسمی PDF (قابل تنظیم)
                   </button>
@@ -959,6 +967,26 @@ export default function FactoryTabs() {
               )}
               {showExportMenu && <button className="fixed inset-0 z-40" aria-hidden onClick={() => setShowExportMenu(false)} tabIndex={-1} />}
             </div>
+            {tab === 'records' && canEdit && selectedTab && (
+              <button
+                className="btn-secondary !h-9 !px-3.5 !text-xs font-bold shadow-sm"
+                onClick={() => {
+                  setRecomputeMode(selectedRecordIds.length > 0 ? 'selected' : 'range')
+                  setRecomputeDateFrom(filters.date_from || '')
+                  setRecomputeDateTo(filters.date_to || '')
+                  setRecomputeOpen(true)
+                }}
+                title="بازخوانی و بروزرسانی خروجی رکوردها"
+              >
+                <RefreshCw className="h-4 w-4" />
+                بروزرسانی
+                {selectedRecordIds.length > 0 && (
+                  <span className="mr-1 rounded-full bg-brand-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                    {formatNumber(selectedRecordIds.length)}
+                  </span>
+                )}
+              </button>
+            )}
             {tab === 'records' && (canBulk || canManage) && selectedTab && (
               <button
                 className="btn-secondary !h-9 !px-3.5 !text-xs font-bold shadow-sm"
@@ -1392,6 +1420,36 @@ export default function FactoryTabs() {
                       </div>
                     )}
 
+                    {canEdit && selectedRecordIds.length > 0 && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-brand-200 bg-brand-50/80 px-4 py-2 text-xs dark:border-brand-900/40 dark:bg-brand-950/30">
+                        <span className="font-bold text-brand-800 dark:text-brand-200">
+                          {formatNumber(selectedRecordIds.length)} رکورد انتخاب شده
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRecomputeMode('selected')
+                              setRecomputeDateFrom(filters.date_from || '')
+                              setRecomputeDateTo(filters.date_to || '')
+                              setRecomputeOpen(true)
+                            }}
+                            className="btn-primary !h-7 !px-3 !text-[11px] font-bold"
+                          >
+                            <RefreshCw className="h-3.5 w-3.5" />
+                            بروزرسانی انتخاب‌شده‌ها
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedRecordIds([])}
+                            className="btn-ghost !h-7 !px-2.5 !text-[11px]"
+                          >
+                            لغو انتخاب
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
                     {loading && (viewSettings.viewMode === 'flat' ? sorted.length === 0 : groupedByDay.length === 0) ? (
                       <div className="p-8 text-center text-xs text-slate-500 dark:text-slate-400">
                         <Loader2 className="mx-auto mb-2 h-5 w-5 animate-spin text-brand-600" />
@@ -1407,6 +1465,25 @@ export default function FactoryTabs() {
                         <table className="w-full text-sm">
                           <thead>
                             <tr className="border-b border-ink-100 bg-ink-50/60 text-right text-xs text-ink-500 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-400">
+                              {canEdit && (
+                                <th className="w-9 px-3 py-3 text-center">
+                                  <input
+                                    type="checkbox"
+                                    className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500 cursor-pointer"
+                                    checked={sorted.length > 0 && sorted.every((r) => selectedRecordIds.includes(r.id))}
+                                    onChange={(e) => {
+                                      const pageIds = sorted.map((r) => r.id)
+                                      if (e.target.checked) {
+                                        setSelectedRecordIds((prev) => Array.from(new Set([...prev, ...pageIds])))
+                                      } else {
+                                        const pageSet = new Set(pageIds)
+                                        setSelectedRecordIds((prev) => prev.filter((id) => !pageSet.has(id)))
+                                      }
+                                    }}
+                                    title="انتخاب همه رکوردهای این صفحه"
+                                  />
+                                </th>
+                              )}
                               <th className="px-3 py-3 font-semibold whitespace-nowrap">#</th>
                               <th className="px-3 py-3 font-semibold whitespace-nowrap">{isDaily ? 'تاریخ' : 'بازه تاریخ'}</th>
                               {showHourCol && <th className="px-3 py-3 font-semibold whitespace-nowrap">ساعت</th>}
@@ -1435,6 +1512,22 @@ export default function FactoryTabs() {
                                 key={p.id}
                                 className="bg-white/80 transition hover:bg-brand-50/30 dark:bg-slate-900/60 dark:hover:bg-slate-800/50"
                               >
+                                {canEdit && (
+                                  <td className="w-9 px-3 py-2.5 text-center">
+                                    <input
+                                      type="checkbox"
+                                      className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500 cursor-pointer"
+                                      checked={selectedRecordIds.includes(p.id)}
+                                      onChange={(e) => {
+                                        if (e.target.checked) {
+                                          setSelectedRecordIds((prev) => (prev.includes(p.id) ? prev : [...prev, p.id]))
+                                        } else {
+                                          setSelectedRecordIds((prev) => prev.filter((id) => id !== p.id))
+                                        }
+                                      }}
+                                    />
+                                  </td>
+                                )}
                                 <td className="px-3 py-2.5 text-[11px] font-bold text-slate-400 whitespace-nowrap">
                                   {(page - 1) * FLAT_PAGE_SIZE + idx + 1}
                                 </td>
@@ -1694,6 +1787,20 @@ export default function FactoryTabs() {
                                     >
                                       <td className="pr-10 pl-4 py-2.5 text-xs text-ink-600 dark:text-slate-300">
                                         <div className="flex items-center gap-2">
+                                          {canEdit && (
+                                            <input
+                                              type="checkbox"
+                                              className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500 cursor-pointer"
+                                              checked={selectedRecordIds.includes(p.id)}
+                                              onChange={(e) => {
+                                                if (e.target.checked) {
+                                                  setSelectedRecordIds((prev) => (prev.includes(p.id) ? prev : [...prev, p.id]))
+                                                } else {
+                                                  setSelectedRecordIds((prev) => prev.filter((id) => id !== p.id))
+                                                }
+                                              }}
+                                            />
+                                          )}
                                           <span className="text-[11px] font-bold text-slate-400 dark:text-slate-500">
                                             #{(dayPage - 1) * DAY_CHILD_PAGE_SIZE + idx + 1}
                                           </span>
@@ -1910,6 +2017,133 @@ export default function FactoryTabs() {
           onUpdateSettings={updateViewSettings}
           onResetAll={resetAllViewSettings}
         />
+      )}
+
+      {selectedTab && (
+        <Modal
+          open={recomputeOpen}
+          onClose={() => { if (!recomputeLoading) setRecomputeOpen(false) }}
+          title="بروزرسانی خروجی رکوردها"
+          subtitle={`${selectedTab.name} — بازخوانی و محاسبه مجدد خروجی‌ها`}
+          size="md"
+          footer={
+            <>
+              <button
+                type="button"
+                className="btn-ghost"
+                disabled={recomputeLoading}
+                onClick={() => setRecomputeOpen(false)}
+              >
+                انصراف
+              </button>
+              <button
+                type="button"
+                className="btn-primary"
+                disabled={
+                  recomputeLoading ||
+                  (recomputeMode === 'selected' ? selectedRecordIds.length === 0 : !recomputeDateFrom && !recomputeDateTo)
+                }
+                onClick={async () => {
+                  if (!selectedTab) return
+                  setRecomputeLoading(true)
+                  try {
+                    const res = await bulkRecomputeTabRecords({
+                      tab: selectedTab.id,
+                      ...(recomputeMode === 'selected'
+                        ? { ids: selectedRecordIds }
+                        : {
+                            date_from: recomputeDateFrom || undefined,
+                            date_to: recomputeDateTo || undefined,
+                            line: filters.line || undefined,
+                            contractor: filters.contractor || undefined,
+                          }),
+                    })
+                    if (res.updated_count > 0) {
+                      notify(`${formatNumber(res.updated_count)} رکورد با موفقیت بروزرسانی شد`, 'success')
+                    } else if (res.total_matched === 0) {
+                      notify('رکوردی در محدوده مشخص‌شده یافت نشد', 'info')
+                    }
+                    if (res.failed_count > 0) {
+                      const firstErr = res.errors?.[0]?.error || ''
+                      notify(
+                        `${formatNumber(res.failed_count)} رکورد به دلیل خطای فرمول بروزرسانی نشد${firstErr ? `: ${firstErr}` : ''}`,
+                        'error',
+                      )
+                    }
+                    setSelectedRecordIds([])
+                    setRecomputeOpen(false)
+                    load()
+                  } catch (e: any) {
+                    notify(e?.message || 'خطا در بروزرسانی رکوردها', 'error')
+                  } finally {
+                    setRecomputeLoading(false)
+                  }
+                }}
+              >
+                {recomputeLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+                {recomputeLoading ? 'در حال بروزرسانی...' : 'اجرای بروزرسانی'}
+              </button>
+            </>
+          }
+        >
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={selectedRecordIds.length === 0}
+                onClick={() => setRecomputeMode('selected')}
+                className={`rounded-xl border px-3 py-2.5 text-xs font-bold transition ${
+                  recomputeMode === 'selected'
+                    ? 'border-brand-500 bg-brand-50 text-brand-800 dark:border-brand-400 dark:bg-brand-950/40 dark:text-brand-200'
+                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
+                }`}
+              >
+                رکوردهای انتخاب‌شده ({formatNumber(selectedRecordIds.length)})
+              </button>
+              <button
+                type="button"
+                onClick={() => setRecomputeMode('range')}
+                className={`rounded-xl border px-3 py-2.5 text-xs font-bold transition ${
+                  recomputeMode === 'range'
+                    ? 'border-brand-500 bg-brand-50 text-brand-800 dark:border-brand-400 dark:bg-brand-950/40 dark:text-brand-200'
+                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
+                }`}
+              >
+                بر اساس بازه تاریخ
+              </button>
+            </div>
+
+            {recomputeMode === 'selected' ? (
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-200">
+                خروجی‌های <b>{formatNumber(selectedRecordIds.length)}</b> رکورد انتخاب‌شده مجدداً محاسبه و ذخیره می‌شوند.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="label">از تاریخ</label>
+                    <JalaliDateInput
+                      value={recomputeDateFrom}
+                      onChange={setRecomputeDateFrom}
+                    />
+                  </div>
+                  <div>
+                    <label className="label">تا تاریخ</label>
+                    <JalaliDateInput
+                      value={recomputeDateTo}
+                      onChange={setRecomputeDateTo}
+                    />
+                  </div>
+                </div>
+                {(filters.line || filters.contractor) && (
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                    فیلترهای خط تولید / پیمانکار فعالِ جدول نیز در این بروزرسانی اعمال می‌شوند.
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </Modal>
       )}
     </div>
   )

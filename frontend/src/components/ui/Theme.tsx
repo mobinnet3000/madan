@@ -20,9 +20,9 @@ function getSystemPref(): 'light' | 'dark' {
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [theme, setThemeState] = useState<Theme>(() => {
     if (typeof window !== 'undefined') {
-      return (localStorage.getItem('theme') as Theme) ?? 'system'
+      return (localStorage.getItem('theme') as Theme) ?? 'light'
     }
-    return 'system'
+    return 'light'
   })
   const [system, setSystem] = useState<'light' | 'dark'>(getSystemPref)
 

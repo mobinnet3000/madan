@@ -195,6 +195,25 @@ export const fetchAllFactoryTabRecords = (
 export const createFactoryTabRecord = (payload: FactoryTabRecordPayload) =>
   api.post<FactoryTabRecord>('/factory-tab-records/', payload).then((r) => r.data)
 
+export interface BulkRecomputeTabRecordsResponse {
+  updated_count: number
+  failed_count: number
+  total_matched: number
+  errors: { id: number; date_from: string; error: string }[]
+}
+
+export const bulkRecomputeTabRecords = (payload: {
+  tab: number
+  ids?: number[]
+  date_from?: string
+  date_to?: string
+  line?: number | string
+  contractor?: number | string
+}) =>
+  api
+    .post<BulkRecomputeTabRecordsResponse>('/factory-tab-records/bulk-recompute/', payload)
+    .then((r) => r.data)
+
 export interface BulkCreateTabRecordsResponse {
   created_count: number
   failed_count: number

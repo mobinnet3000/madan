@@ -155,7 +155,7 @@ export default function Lines() {
   const hasAny = useMemo(() => groups.some(g => g.lines.length > 0), [groups])
 
   if (loading) return <Loading />
-  if (!selectedFactory || !factory) return <EmptyState title="کارخانه‌ای انتخاب نشده" description="لطفاً از بالا یک کارخانه انتخاب کنید یا در پنل ادمین بسازید." />
+  if (!selectedFactory || !factory) return <EmptyState title="کارخانه‌ای انتخاب نشده" description="لطفاً از منوی بالا یک کارخانه انتخاب کنید." />
 
   const openCreateLine = () => {
     setEditingLineMeta(null)
@@ -202,7 +202,7 @@ export default function Lines() {
       notify('خط حذف شد')
       setConfirmDeleteLine(null)
       reload()
-    } catch (e: any) { notify(e.message || 'خطا در حذف — از پنل ادمین حذف کنید', 'error') }
+    } catch (e: any) { notify(e.message || 'خطا در حذف مورد انتخاب‌شده', 'error') }
     finally { setSaving(false) }
   }
 
@@ -273,7 +273,7 @@ export default function Lines() {
       setDeviceImageFile(null)
       setTargetLineId(null)
       reload()
-    } catch (e: any) { notify(e.message || 'خطا در ذخیره دستگاه — بررسی کنید الگو و دسترسی ادمین', 'error') }
+    } catch (e: any) { notify(e.message || 'خطا در ذخیره اطلاعات دستگاه', 'error') }
     finally { setSaving(false) }
   }
   const confirmDeleteDeviceAction = async () => {
@@ -323,7 +323,7 @@ export default function Lines() {
             <div className="hidden h-10 w-10 items-center justify-center rounded-xl bg-slate-900 text-white dark:bg-white dark:text-slate-900 sm:flex"><FactoryIcon className="h-5 w-5" /></div>
             <div>
               <h1 className="flex items-center gap-2 text-[17px] font-extrabold tracking-tight text-slate-900 dark:text-white">مدل‌سازی خطوط معدن <span className="hidden rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300 sm:inline-flex">{factory.name}</span></h1>
-              <p className="mt-1 max-w-[560px] text-sm leading-5 text-slate-500 dark:text-slate-400">مدیریت کامل خطوط و دستگاه‌ها — افزودن، ویرایش، تصویر، ترتیب و ویژگی‌های فنی. فقط ادمین.</p>
+              <p className="mt-1 max-w-[560px] text-sm leading-5 text-slate-500 dark:text-slate-400">مدیریت خطوط و دستگاه‌ها شامل افزودن، ویرایش، تصویر، ترتیب و ویژگی‌های فنی.</p>
               <div className="mt-2 flex flex-wrap items-center gap-1.5">
                 <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"><Layers className="h-3 w-3" />{formatNumber(stats.totalLines)} خط</span>
                 <span className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-700 dark:border-indigo-900/50 dark:bg-indigo-950/30 dark:text-indigo-300"><Cpu className="h-3 w-3" />{formatNumber(stats.totalDevices)} دستگاه</span>
@@ -396,7 +396,7 @@ export default function Lines() {
       </div>
 
       {factory.lines.length === 0 ? (
-        <EmptyState icon={<Layers className="h-10 w-10" />} title="خطی تعریف نشده است" description="ادمین می‌تواند از دکمه «خط جدید» اولین خط را بسازد یا از پنل ادمین Django." action={canManageLines ? <button className="btn-primary mt-2" onClick={openCreateLine}><Plus className="h-4 w-4" /> ساخت اولین خط</button> : undefined} />
+        <EmptyState icon={<Layers className="h-10 w-10" />} title="خطی تعریف نشده است" description="هنوز خطی ثبت نشده است. برای شروع می‌توانید از دکمه «خط جدید» استفاده کنید." action={canManageLines ? <button className="btn-primary mt-2" onClick={openCreateLine}><Plus className="h-4 w-4" /> ساخت اولین خط</button> : undefined} />
       ) : !hasAny ? (
         <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50/60 p-10 text-center dark:border-slate-700 dark:bg-slate-900/40">
           <Search className="mx-auto h-10 w-10 text-slate-300 dark:text-slate-600" />
@@ -479,7 +479,7 @@ export default function Lines() {
                             <div className="rounded-xl border border-dashed border-slate-300 py-8 text-center dark:border-slate-700">
                               <Cpu className="mx-auto h-8 w-8 text-slate-300 dark:text-slate-600" />
                               <div className="mt-2 text-sm font-bold text-slate-600 dark:text-slate-300">دستگاهی در این خط نیست</div>
-                              <p className="text-xs text-slate-400">ادمین می‌تواند دستگاه اضافه کند.</p>
+                              <p className="text-xs text-slate-400">دستگاهی برای این خط ثبت نشده است.</p>
                               {canManageDevices && <button className="btn-primary mt-3 !h-9 !px-4 text-xs" onClick={() => openCreateDevice(line.id)}><Plus className="h-4 w-4" /> افزودن دستگاه</button>}
                             </div>
                           ) : viewMode === 'flow' ? (
@@ -610,10 +610,10 @@ export default function Lines() {
 
       <Modal open={showLineModal} onClose={() => setShowLineModal(false)} title={editingLineMeta ? 'ویرایش خط تولید' : 'خط جدید'} subtitle={factory.name} footer={<><button className="btn-ghost" onClick={() => setShowLineModal(false)}>انصراف</button><button className="btn-primary" onClick={submitLineMeta} disabled={saving}><Save className="h-4 w-4" /> {saving ? 'در حال ذخیره...' : editingLineMeta ? 'ذخیره تغییرات' : 'ساخت خط'}</button></>}>
         <div className="space-y-3">
-          <div><label className="label">نام خط *</label><input className="input" value={lineForm.name} onChange={e => setLineForm({ ...lineForm, name: e.target.value })} placeholder="مثال: خط خردایش ۱" /></div>
+          <div><label className="label">نام خط *</label><input className="input" value={lineForm.name} onChange={e => setLineForm({ ...lineForm, name: e.target.value })} placeholder="نام خط تولید" /></div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div><label className="label">نوع خط</label><select className="input" value={lineForm.line_type} onChange={e => setLineForm({ ...lineForm, line_type: e.target.value as LineType })}>{(Object.keys(LINE_TYPE_LABELS) as LineType[]).map(t => <option key={t} value={t}>{LINE_TYPE_LABELS[t]}</option>)}</select></div>
-            <div><label className="label">الگو {editingLineMeta ? '(خالی = بدون تغییر)' : '*'}</label><select className="input" value={lineForm.template} onChange={e => setLineForm({ ...lineForm, template: e.target.value })}><option value="">— انتخاب الگو —</option>{lineTemplates.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select>{!lineTemplates.length && <div className="mt-1 text-[11px] text-amber-600">الگوها از API لود نشد — از پنل ادمین بسازید یا ID دستی وارد کنید.</div>}</div>
+            <div><label className="label">الگو {editingLineMeta ? '(خالی = بدون تغییر)' : '*'}</label><select className="input" value={lineForm.template} onChange={e => setLineForm({ ...lineForm, template: e.target.value })}><option value="">— انتخاب الگو —</option>{lineTemplates.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select>{!lineTemplates.length && <div className="mt-1 text-[11px] text-amber-600">هیچ الگویی یافت نشد؛ لطفاً ابتدا الگوی خط را تعریف کنید یا شناسه الگو را وارد نمایید.</div>}</div>
           </div>
           <div><label className="label">توضیحات</label><textarea className="input min-h-[70px]" value={lineForm.description} onChange={e => setLineForm({ ...lineForm, description: e.target.value })} placeholder="اختیاری" /></div>
           {!editingLineMeta && !lineTemplates.length && <div><label className="label">ID الگو (دستی)</label><input className="input" value={lineForm.template} onChange={e => setLineForm({ ...lineForm, template: e.target.value })} placeholder="مثال: 1" /></div>}
@@ -623,8 +623,8 @@ export default function Lines() {
       <Modal open={showDeviceModal} onClose={() => { setShowDeviceModal(false); setDeviceImageFile(null) }} title={editingDeviceMeta ? 'ویرایش دستگاه' : 'دستگاه جدید'} subtitle={factory.lines.find(l => l.id === targetLineId)?.name} size="lg" footer={<><button className="btn-ghost" onClick={() => { setShowDeviceModal(false); setDeviceImageFile(null) }}>انصراف</button><button className="btn-primary" onClick={submitDeviceMeta} disabled={saving}><Save className="h-4 w-4" /> {saving ? 'در حال ذخیره...' : editingDeviceMeta ? 'ذخیره تغییرات' : 'ساخت دستگاه'}</button></>}>
         <div className="space-y-4">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div><label className="label">نام دستگاه *</label><input className="input" value={deviceForm.name} onChange={e => setDeviceForm({ ...deviceForm, name: e.target.value })} placeholder="مثال: سنگ‌شکن فکی" /></div>
-            <div><label className="label">کد فنی</label><input className="input font-mono" dir="ltr" value={deviceForm.code} onChange={e => setDeviceForm({ ...deviceForm, code: e.target.value })} placeholder="مثال: CR-01" /></div>
+            <div><label className="label">نام دستگاه *</label><input className="input" value={deviceForm.name} onChange={e => setDeviceForm({ ...deviceForm, name: e.target.value })} placeholder="نام دستگاه" /></div>
+            <div><label className="label">کد فنی</label><input className="input font-mono" dir="ltr" value={deviceForm.code} onChange={e => setDeviceForm({ ...deviceForm, code: e.target.value })} placeholder="کد فنی" /></div>
             <div><label className="label">ترتیب در خط</label><input type="number" className="input" value={deviceForm.order} onChange={e => setDeviceForm({ ...deviceForm, order: e.target.value })} /></div>
             <div><label className="label">الگو {editingDeviceMeta ? '(خالی = بدون تغییر)' : '*'}</label><select className="input" value={deviceForm.template} onChange={e => setDeviceForm({ ...deviceForm, template: e.target.value })}><option value="">— انتخاب الگو —</option>{deviceTemplates.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}</select></div>
           </div>
@@ -648,12 +648,12 @@ export default function Lines() {
                   <button type="button" className="btn-ghost !h-9" onClick={() => fileRef.current?.click()}><Upload className="h-4 w-4" /> انتخاب تصویر</button>
                   {deviceImageFile && <button type="button" className="btn-ghost !h-9" onClick={() => setDeviceImageFile(null)}><X className="h-4 w-4" /> حذف انتخاب</button>}
                 </div>
-                <p className="text-[11px] leading-4 text-slate-400">فرمت JPG/PNG/WebP — حداکثر چند مگابایت. تصویر پس از ذخیره دستگاه آپلود می‌شود. اگر API دستگاه 404 داد، از پنل ادمین بسازید.</p>
+                <p className="text-[11px] leading-4 text-slate-400">فرمت‌های مجاز: JPG، PNG یا WebP (حداکثر ۵ مگابایت). تصویر پس از ذخیره دستگاه ثبت می‌شود.</p>
                 {deviceImageFile && <span className="chip w-fit text-xs">{deviceImageFile.name} · {(deviceImageFile.size / 1024).toFixed(0)} KB</span>}
               </div>
             </div>
           </div>
-          {!deviceTemplates.length && <div className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-700 dark:bg-amber-950/30">الگوی دستگاه از API لود نشد — اگر ساخت خطا داد، ابتدا از /admin الگوی دستگاه بسازید.</div>}
+          {!deviceTemplates.length && <div className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-700 dark:bg-amber-950/30">الگوی دستگاهی یافت نشد؛ لطفاً ابتدا الگوی دستگاه را در بخش تنظیمات تعریف کنید.</div>}
         </div>
       </Modal>
 

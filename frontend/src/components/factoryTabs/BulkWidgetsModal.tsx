@@ -807,7 +807,7 @@ export default function BulkWidgetsModal({
                   <li><code dir="ltr">stat_table</code> — جدول آماری فیلدها (`sum, avg, min, max`)</li>
                   <li><code dir="ltr">group_table</code> — جدول گروه‌بندی (`line, contractor, date, week, month, hour, field_value`)</li>
                   <li><code dir="ltr">chart</code> — نمودار (`bar, line, pie`)</li>
-                  <li><code dir="ltr">filtered_list</code> — لیست فیلترشده شبیه اکسل</li>
+                  <li><code dir="ltr">filtered_list</code> — لیست فیلترشده</li>
                   <li><code dir="ltr">flowsheet</code> — فلوشیت گرافیکی تجهیزات</li>
                 </ul>
               </div>

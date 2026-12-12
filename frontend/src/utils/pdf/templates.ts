@@ -27,7 +27,7 @@ export const downtimeTemplate: PdfTemplate = {
 }
 
 export const standardTemplate: PdfTemplate = {
-  meta: { id: 'standard', name: 'گزارش استاندارد', description: 'جدول ساده با هدر/فوتر حرفه‌ای', version: '1.0.0', category: 'general' },
+  meta: { id: 'standard', name: 'گزارش استاندارد', description: 'جدول استاندارد با سربرگ و پاورقی', version: '1.0.0', category: 'general' },
   build(ctx: PdfTemplateContext): PdfRenderOptions {
     const branding = { factoryName: ctx.factoryName, ...(ctx.branding ?? {}) }
     return {

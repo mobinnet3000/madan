@@ -114,7 +114,7 @@ export default function Login() {
                       className="input !h-11 !pr-10 !pl-3.5 text-left text-sm font-medium placeholder:text-right"
                       value={username}
                       onChange={(e) => setUsername(e.target.value)}
-                      placeholder="نام کاربری (مثلاً admin)"
+                      placeholder="نام کاربری"
                       autoFocus
                     />
                   </div>
@@ -142,7 +142,7 @@ export default function Login() {
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       onKeyUp={(e) => setCapsLockOn(Boolean(e.getModifierState?.('CapsLock')))}
-                      placeholder="رمز عبور خود را وارد کنید"
+                      placeholder="رمز عبور"
                     />
                     <button
                       type="button"

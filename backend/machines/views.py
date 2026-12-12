@@ -1639,6 +1639,136 @@ class FactoryTabRecordViewSet(viewsets.ModelViewSet):
             status=http_status,
         )
 
+    @action(detail=False, methods=["post"], url_path="bulk-recompute")
+    def bulk_recompute(self, request):
+        """بازخوانی و بروزرسانی خروجی‌های رکوردهای انتخاب‌شده یا یک بازه زمانی."""
+        from datetime import date as _dt_date
+        from .factory_tabs import build_cross_context, prepare_tab_compute_cache, validate_and_compute
+
+        data = request.data or {}
+        tab_id = data.get("tab") or data.get("tab_id")
+        if isinstance(tab_id, dict):
+            tab_id = tab_id.get("id")
+        if not tab_id:
+            return _error("تب (tab) الزامی است.")
+        tab = _get_scoped_tab(request, tab_id)
+        _require_tab_perm(request, tab.id, "edit")
+
+        ids = data.get("ids")
+        date_from_raw = data.get("date_from")
+        date_to_raw = data.get("date_to")
+        line_id = data.get("line")
+        contractor_id = data.get("contractor")
+
+        has_ids = isinstance(ids, list) and len(ids) > 0
+        has_dates = bool(date_from_raw or date_to_raw)
+        if not has_ids and not has_dates:
+            return _error("لطفاً حداقل یک رکورد انتخاب کنید یا بازه تاریخ مشخص نمایید.")
+
+        qs = (
+            FactoryTabRecord.objects.filter(tab=tab)
+            .select_related("line", "contractor")
+            .order_by("date_from", "hour", "id")
+        )
+        if has_ids:
+            try:
+                clean_ids = [int(x) for x in ids]
+            except (TypeError, ValueError):
+                return _error("شناسه رکوردها نامعتبر است.")
+            qs = qs.filter(id__in=clean_ids)
+        if date_from_raw:
+            try:
+                df = _dt_date.fromisoformat(str(date_from_raw).strip()[:10])
+            except ValueError:
+                return _error("فرمت date_from نامعتبر است.")
+            qs = qs.filter(date_from__gte=df)
+        if date_to_raw:
+            try:
+                dt = _dt_date.fromisoformat(str(date_to_raw).strip()[:10])
+            except ValueError:
+                return _error("فرمت date_to نامعتبر است.")
+            qs = qs.filter(date_from__lte=dt)
+        if line_id:
+            qs = qs.filter(line_id=line_id)
+        if contractor_id:
+            qs = qs.filter(contractor_id=contractor_id)
+
+        records = list(qs[:5000])
+        if not records:
+            return Response(
+                {"updated_count": 0, "failed_count": 0, "total_matched": 0, "errors": []},
+                status=status.HTTP_200_OK,
+            )
+
+        batch_cache = prepare_tab_compute_cache(tab)
+        uses_direct_cross = batch_cache["uses_direct_cross"]
+        cross_ctx_cache = batch_cache["cross_ctx_cache"]
+
+        to_update = []
+        errors = []
+        for rec in records:
+            if uses_direct_cross:
+                cache_key = (
+                    rec.date_from,
+                    rec.date_to,
+                    rec.line_id,
+                    tuple(sorted((rec.linked_records or {}).items())),
+                )
+                if cache_key not in cross_ctx_cache:
+                    cross_ctx_cache[cache_key] = build_cross_context(
+                        tab, rec.date_from, rec.date_to, rec.line, linked_records=rec.linked_records
+                    )
+                cross_ctx = cross_ctx_cache[cache_key]
+            else:
+                cross_ctx = {}
+
+            try:
+                _, new_outputs = validate_and_compute(
+                    tab,
+                    {"inputs": rec.inputs or {}},
+                    line=rec.line,
+                    cross_ctx=cross_ctx,
+                    contractor=rec.contractor,
+                    date_from=rec.date_from,
+                    date_to=rec.date_to,
+                    hour=rec.hour,
+                    batch_cache=batch_cache,
+                )
+            except ValueError as e:
+                errors.append(
+                    {
+                        "id": rec.id,
+                        "date_from": rec.date_from.isoformat() if rec.date_from else "",
+                        "error": str(e),
+                    }
+                )
+                continue
+
+            rec.outputs = new_outputs
+            to_update.append(rec)
+
+        if to_update:
+            with transaction.atomic():
+                FactoryTabRecord.objects.bulk_update(to_update, ["outputs"], batch_size=500)
+                log_activity(
+                    request.user,
+                    "update",
+                    "بروزرسانی خروجی رکوردها",
+                    f"{tab.name} — {len(to_update)} رکورد",
+                    request,
+                    factory=tab.factory,
+                )
+
+        return Response(
+            {
+                "updated_count": len(to_update),
+                "failed_count": len(errors),
+                "total_matched": len(records),
+                "errors": errors[:50],
+            },
+            status=status.HTTP_200_OK,
+        )
+
     def create(self, request, *args, **kwargs):
         try:
             (tab, line, contractor, date_from, date_to, hour, inputs, outputs,

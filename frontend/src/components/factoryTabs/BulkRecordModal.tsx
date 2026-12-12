@@ -1015,7 +1015,7 @@ export default function BulkRecordModal({ open, onClose, tab, schema: propSchema
             <div className="flex items-center gap-2">
               <Info className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
               <span>
-                <strong>ورود منعطف اکسل و تاریخ:</strong> از دکمه «مدیریت قالب و تاریخ» می‌توانید ترتیب/سرستون‌های قالب و فرمت تاریخ را تنظیم کنید. هنگام آپلود اکسل، ستون‌های اضافی به‌صورت خودکار نادیده گرفته می‌شوند.
+                <strong>ورود گروهی با اکسل:</strong> از بخش «مدیریت قالب و تاریخ» می‌توانید ترتیب ستون‌ها و فرمت تاریخ را تنظیم کنید. ستون‌های اضافی فایل اکسل در زمان ثبت نادیده گرفته می‌شوند.
               </span>
             </div>
             <span className="rounded-lg bg-white/80 px-2 py-0.5 text-[11px] font-bold text-amber-900 dark:bg-slate-900/60 dark:text-amber-200">

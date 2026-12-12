@@ -294,10 +294,10 @@ export default function DailyAggregationsModal({
             type="button"
             onClick={onReset}
             className="btn-ghost !h-8 !px-3 text-xs font-semibold text-slate-600 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400 flex items-center gap-1.5"
-            title="بازگشت به پیش‌فرض هوشمند (درصدها و عیارها به میانگین، مقادیر دیگر به جمع)"
+            title="بازگشت به تنظیمات پیش‌فرض (درصدها و عیارها به میانگین، سایر مقادیر به جمع)"
           >
             <RotateCcw className="h-3.5 w-3.5" />
-            <span>بازنشانی به پیش‌فرض هوشمند</span>
+            <span>بازنشانی به پیش‌فرض</span>
           </button>
 
           <button

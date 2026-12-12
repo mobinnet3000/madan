@@ -58,7 +58,7 @@ export default function ActivityLog() {
       <EmptyState
         icon={<ShieldCheck className="h-10 w-10" />}
         title="دسترسی غیرمجاز"
-        description="فقط ادمین می‌تواند لاگ فعالیت‌های سیستم را مشاهده کند."
+        description="مشاهده گزارش فعالیت‌های سامانه فقط برای مدیر سیستم امکان‌پذیر است."
       />
     )
   }

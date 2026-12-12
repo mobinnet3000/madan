@@ -986,7 +986,7 @@ export default function ReportBuilderPanel({
                   title="ساخت خودکار یک گزارش کامل با شاخص‌های KPI، نمودار روند و جدول آماری"
                 >
                   <Sparkles className="h-3.5 w-3.5 text-amber-500" />
-                  <span>ایجاد ویجت‌های هوشمند</span>
+                  <span>ایجاد ویجت‌های پیش‌فرض</span>
                 </button>
               </>
             )}

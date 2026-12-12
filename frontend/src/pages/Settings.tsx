@@ -241,7 +241,7 @@ function AttrsTab({ canManage, notify }: any) {
       {tab2 === 'attr' && <SimpleCrud url="/attributes/" canManage={canManage} notify={notify} cols={[{ k: 'name', label: 'نام' }, { k: 'unit', label: 'واحد' }]} />}
       {tab2 === 'dtpl' && <SimpleCrud url="/device-templates/" canManage={canManage} notify={notify} cols={[{ k: 'name', label: 'نام' }, { k: 'description', label: 'توضیحات' }]} />}
       {tab2 === 'ltpl' && <SimpleCrud url="/production-line-templates/" canManage={canManage} notify={notify} cols={[{ k: 'name', label: 'نام' }, { k: 'description', label: 'توضیحات' }]} />}
-      <p className="mt-3 text-xs text-slate-400">تخصیص ویژگی‌ها به الگوها از پنل ادمین Django قابل تنظیم است — ponytail: در صورت نیاز فیلد available_attributes به همین CRUD اضافه می‌شود.</p>
+      <p className="mt-3 text-xs text-slate-400">تخصیص ویژگی‌ها به الگوها از بخش مدیریت سامانه قابل تنظیم است.</p>
     </div>
   )
 }
@@ -792,7 +792,7 @@ function TabsSettingsTab({ notify, reload }: any) {
               className="input text-xs"
               value={parentForm.disabled_message}
               onChange={(e) => setParentForm({ ...parentForm, disabled_message: e.target.value })}
-              placeholder="مثلاً: شما دسترسی مجاز به این بخش را ندارید. جهت خرید و فعال‌سازی با پشتیبانی تماس بگیرید."
+              placeholder="متن پیام در زمان غیرفعال بودن بخش"
             />
           </div>
           <label className="flex items-center gap-2 text-xs font-bold text-ink-700 dark:text-slate-200 cursor-pointer">
@@ -1090,7 +1090,7 @@ function PdfTemplatesTab({ notify, canManage }: { notify: (m: string, t?: any) =
         <div className="space-y-3">
           <div>
             <label className="label">عنوان گزارش در هدر PDF *</label>
-            <input className="input" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="مثلاً: گزارش رسمی خروجی از انبار" />
+            <input className="input" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="عنوان قالب گزارش" />
           </div>
           <div>
             <label className="label">زیرعنوان (اختیاری)</label>

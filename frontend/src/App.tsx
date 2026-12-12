@@ -1,5 +1,5 @@
 import { Component, lazy, Suspense, useState, type ErrorInfo, type ReactNode } from 'react'
-import { Routes, Route, useLocation } from 'react-router-dom'
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { AuthProvider, useAuth } from './store/AuthContext'
 import { FactoryProvider } from './store/FactoryContext'
@@ -53,7 +53,7 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | 
             </p>
             <div className="flex items-center justify-center gap-2">
               <button className="btn-primary" onClick={() => this.setState({ error: null })}>تلاش مجدد</button>
-              <button className="btn-ghost" onClick={() => { this.setState({ error: null }); window.location.assign('/') }}>بازگشت به داشبورد</button>
+              <button className="btn-ghost" onClick={() => { this.setState({ error: null }); window.location.assign('#/') }}>بازگشت به داشبورد</button>
             </div>
           </div>
         </div>
@@ -90,6 +90,7 @@ function AppInner() {
                   <Route path="/settings" element={<Page><Settings /></Page>} />
                   <Route path="/users" element={<Page><UsersPage /></Page>} />
                   <Route path="/activity" element={<Page><ActivityLog /></Page>} />
+                  <Route path="*" element={<Navigate to="/" replace />} />
                 </Routes>
               </Suspense>
             </AnimatePresence>

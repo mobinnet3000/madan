@@ -432,7 +432,7 @@ export default function PdfReportExportModal({
 
   const generateMagicCharts = () => {
     if (!rawRows.length || !numCols.length) {
-      notify('برای ساخت جادویی نمودار، حداقل یک ستون عددی و یک رکورد لازم است', 'error')
+      notify('برای ایجاد خودکار نمودار، حداقل یک ستون عددی و یک رکورد لازم است', 'error')
       return
     }
 
@@ -449,7 +449,7 @@ export default function PdfReportExportModal({
       .slice(0, 2)
 
     if (!rankedNums.length) {
-      notify('مقادیر عددی غیرصفر برای تحلیل هوشمند یافت نشد', 'error')
+      notify('مقادیر عددی غیرصفر برای رسم نمودار یافت نشد', 'error')
       return
     }
 
@@ -465,7 +465,7 @@ export default function PdfReportExportModal({
         generated.push({
           id: `magic-trend-${Date.now()}`,
           title: `روند ${rankedNums.map((x) => x.col).join(' و ')} بر اساس ${dateCol}`,
-          subtitle: 'تحلیل هوشمند روند داده‌ها',
+          subtitle: 'نمودار روند داده‌ها',
           type: labels.length > 4 ? 'line' : 'bar',
           labels,
           series: series.map((s) => ({ name: s.col, values: s.values })),
@@ -486,7 +486,7 @@ export default function PdfReportExportModal({
         generated.push({
           id: `magic-pie-${Date.now() + 1}`,
           title: `سهم ${primary} به تفکیک ${distCol}`,
-          subtitle: 'توزیع درصدی هوشمند از داده‌های فیلترشده',
+          subtitle: 'توزیع درصدی داده‌های فیلترشده',
           type: 'pie',
           labels: g.labels,
           series: [{ name: primary, values: g.values }],
@@ -500,7 +500,7 @@ export default function PdfReportExportModal({
       generated.push({
         id: `magic-bar-${Date.now()}`,
         title: `خلاصه ${rankedNums[0].col}`,
-        subtitle: 'نمودار پیشنهادی هوشمند',
+        subtitle: 'نمودار مقایسه‌ای داده‌ها',
         type: 'bar',
         labels: fallback.labels,
         series: [{ name: rankedNums[0].col, values: fallback.values }],
@@ -509,7 +509,7 @@ export default function PdfReportExportModal({
     }
 
     setCustomCharts((prev) => [...prev.filter((c) => !c.isMagic), ...generated])
-    notify(`${generated.length} نمودار هوشمند به‌صورت خودکار ساخته شد`)
+    notify(`${generated.length} نمودار به‌صورت خودکار ایجاد شد`)
   }
 
   const toggleWidget = (id: number) =>
@@ -642,7 +642,7 @@ export default function PdfReportExportModal({
                 className="input !h-9 text-xs"
                 value={reportTitle}
                 onChange={(e) => setReportTitle(e.target.value)}
-                placeholder="مثلاً: گزارش رسمی خروجی از انبار"
+                placeholder="عنوان گزارش"
               />
             </div>
             <div>
@@ -823,12 +823,12 @@ export default function PdfReportExportModal({
           </div>
         </div>
 
-        {/* ۳. ابزار ساخت نمودار + ساخت جادویی با هوش هوشمند */}
+        {/* ۳. ابزار ساخت نمودار سفارشی و خودکار */}
         <div className="card p-3.5 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 text-xs font-black text-[#0f1821] dark:text-white">
               <BarChart3 className="h-4 w-4 text-[#c92127]" />
-              ۳. ساخت نمودار سفارشی و جادویی برای PDF
+              ۳. نمودارهای سفارشی و خودکار در PDF
             </div>
             <button
               type="button"
@@ -836,7 +836,7 @@ export default function PdfReportExportModal({
               className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-l from-[#c92127] to-[#efa73f] px-3 py-1.5 text-xs font-black text-white shadow-sm transition hover:opacity-95 cursor-pointer"
             >
               <Wand2 className="h-3.5 w-3.5" />
-              ساخت جادویی نمودار از داده‌ها
+              ایجاد خودکار نمودار از داده‌ها
             </button>
           </div>
 
@@ -944,7 +944,7 @@ export default function PdfReportExportModal({
                 kind === 'widgets'
                   ? 'جداول و ویجت‌های گزارش‌ساز'
                   : kind === 'charts'
-                    ? 'نمودارهای سفارشی و جادویی'
+                    ? 'نمودارهای سفارشی'
                     : 'جدول رکوردهای ثبت‌شده'
               return (
                 <div

@@ -597,7 +597,7 @@ export default function Logs() {
               </button>
               {showExportMenu && (
                 <div className="absolute left-0 z-50 mt-2 w-60 overflow-hidden rounded-2xl border border-[#e4ddd2] bg-white p-1.5 shadow-modal text-[#0f1821] dark:border-slate-700 dark:bg-slate-900 dark:text-white">
-                  <div className="px-3 py-2 text-[11px] font-bold text-slate-400">خروجی حرفه‌ای — همین فیلتر</div>
+                  <div className="px-3 py-2 text-[11px] font-bold text-slate-400">خروجی گزارش (بر اساس فیلتر فعلی)</div>
                   <button onClick={() => handleExport('pdf')} className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold hover:bg-slate-50 dark:hover:bg-slate-800">
                     <FileText className="h-4 w-4 text-[#c92127]" /> PDF صنعتی
                   </button>

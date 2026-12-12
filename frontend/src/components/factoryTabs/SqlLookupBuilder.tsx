@@ -302,7 +302,7 @@ export default function SqlLookupBuilder({
         }`}
       >
         <Database className="h-3.5 w-3.5" />
-        <span>خواندن شرطی از تب دیگر (شبیه SQL)</span>
+        <span>خواندن شرطی از تب دیگر</span>
         <span className="text-[10px] opacity-60">{open ? '▲' : '▼'}</span>
       </button>
 
@@ -496,7 +496,7 @@ export default function SqlLookupBuilder({
           </div>
 
           <p className="text-[10px] leading-relaxed text-ink-500 dark:text-slate-400">
-            💡 مقدار خوانده‌شده هنگام ثبت رکورد محاسبه و در خروجی همین رکورد ذخیره می‌شود؛ تطبیق نام‌ها و متون در شرط‌های lookup به‌صورت خودکار بدون حساسیت به فاصله (Space)، نیم‌فاصله و حروف عربی/فارسی انجام می‌شود.
+            مقدار خوانده‌شده هنگام ثبت رکورد محاسبه و ذخیره می‌شود. تطبیق نام‌ها بدون حساسیت به فاصله، نیم‌فاصله و حروف عربی/فارسی انجام می‌گیرد و رکوردهای پس از تاریخ انتخاب‌شده در نظر گرفته نمی‌شوند.
           </p>
         </div>
       )}

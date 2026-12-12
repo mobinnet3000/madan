@@ -6,7 +6,7 @@
 - اعتبارسنجی و محاسبه‌ی رکوردهای FactoryTabRecord.
 """
 
-from datetime import time as _dt_time
+from datetime import date as _dt_date, datetime as _dt_datetime, time as _dt_time
 
 from .formula import (
     FormulaError,
@@ -530,6 +530,24 @@ def _norm_eq_text(val):
     return norm_text(val, strip_all_spaces=True)
 
 
+def _to_date_or_none(val):
+    if val is None or isinstance(val, bool):
+        return None
+    if isinstance(val, _dt_datetime):
+        return val.date()
+    if isinstance(val, _dt_date):
+        return val
+    if isinstance(val, str):
+        s = val.strip()[:10]
+        if not s:
+            return None
+        try:
+            return _dt_date.fromisoformat(s)
+        except ValueError:
+            return None
+    return None
+
+
 def _extract_record_raw_field(rec, t_inputs, t_outputs, rest):
     parts = rest.split(".")
     if len(parts) == 2 and parts[0] in ("in", "out"):
@@ -700,8 +718,14 @@ def _make_lookup_resolver(tab, record_ctx, batch_cache=None):
             else cond_asts
         )
 
+        cur_date = _to_date_or_none(combined_cur.get("date_from"))
+
         matched_records = []
         for rec in candidates:
+            if cur_date is not None:
+                rec_date = _to_date_or_none(getattr(rec, "date_from", None))
+                if rec_date is not None and rec_date > cur_date:
+                    continue
             cand_env = _LookupCandidateEnv(
                 rec, target_prefix, t_inputs, t_outputs, combined_cur
             )

@@ -594,3 +594,169 @@ class CrossTabSqlLookupTests(FactoryFixtureMixin, TestCase):
             data={"key": "x", "name": "تست", "unit": "", "formula": "count", "order": 0, "conditions": {"on_error": "custom", "error_value": ""}}
         )
         self.assertFalse(ser.is_valid())
+
+    def test_lookup_auto_excludes_future_dates(self):
+        from .factory_tabs import prepare_tab_compute_cache
+
+        # self.r_cement_old در 2026-01-01 با قیمت 1000 ثبت شده است
+        FactoryTabRecord.objects.create(
+            tab=self.goods,
+            line=self.line1,
+            date_from="2026-03-01",
+            date_to="2026-03-01",
+            inputs={"item_name": "سیمان", "price": 2000},
+            outputs={},
+        )
+        FactoryTabRecord.objects.create(
+            tab=self.goods,
+            line=self.line1,
+            date_from="2026-06-01",
+            date_to="2026-06-01",
+            inputs={"item_name": "سیمان", "price": 3000},
+            outputs={},
+        )
+        agg_tab = _make_tab(
+            self.fac1,
+            "auto-date-lookup",
+            "لوکاپ خودکار تاریخ",
+            [("item_name", "نام جنس", "text"), ("count", "تعداد", "number")],
+            [
+                ("unit_price", "قیمت واحد", "lookup(goods_list.price, goods_list.item_name == item_name)"),
+                ("total", "مبلغ کل", "lookup(goods_list.price, goods_list.item_name == item_name) * count"),
+                ("sum_p", "مجموع", "lookup_sum(goods_list.price, goods_list.item_name == item_name)"),
+                ("cnt", "تعداد رکورد", "lookup_count(goods_list, goods_list.item_name == item_name)"),
+                ("safe_p", "پیش‌فرض", "lookup_or(0, goods_list.price, goods_list.item_name == item_name)"),
+            ],
+        )
+
+        batch_cache = prepare_tab_compute_cache(agg_tab)
+
+        # بین 01-01 و 03-01 -> نباید رکوردهای 03-01 و 06-01 خوانده شوند؛ آخرین رکورد قبل از آن 1000 است
+        _, out_feb = validate_and_compute(
+            agg_tab,
+            {"inputs": {"item_name": "سیمان", "count": 2}},
+            date_from="2026-02-15",
+            date_to="2026-02-15",
+            batch_cache=batch_cache,
+        )
+        self.assertEqual(out_feb["unit_price"], 1000.0)
+        self.assertEqual(out_feb["total"], 2000.0)
+        self.assertEqual(out_feb["sum_p"], 1000.0)
+        self.assertEqual(out_feb["cnt"], 1.0)
+
+        # دقیقاً در تاریخ 03-01 -> رکورد همان روز خوانده می‌شود و 06-01 خوانده نمی‌شود
+        _, out_mar = validate_and_compute(
+            agg_tab,
+            {"inputs": {"item_name": "سیمان", "count": 3}},
+            date_from="2026-03-01",
+            date_to="2026-03-01",
+            batch_cache=batch_cache,
+        )
+        self.assertEqual(out_mar["unit_price"], 2000.0)
+        self.assertEqual(out_mar["total"], 6000.0)
+        self.assertEqual(out_mar["sum_p"], 3000.0)
+        self.assertEqual(out_mar["cnt"], 2.0)
+
+        # قبل از تمام رکوردها -> lookup معمولی خطا می‌دهد و در تب بدون lookup اجباری، lookup_or پیش‌فرض برمی‌گرداند
+        with self.assertRaises(ValueError):
+            validate_and_compute(
+                agg_tab,
+                {"inputs": {"item_name": "سیمان", "count": 1}},
+                date_from="2025-12-01",
+                date_to="2025-12-01",
+                batch_cache=batch_cache,
+            )
+
+        safe_tab = _make_tab(
+            self.fac1,
+            "auto-date-safe",
+            "لوکاپ امن تاریخ",
+            [("item_name", "نام جنس", "text")],
+            [
+                ("cnt", "تعداد رکورد", "lookup_count(goods_list, goods_list.item_name == item_name)"),
+                ("safe_p", "پیش‌فرض", "lookup_or(0, goods_list.price, goods_list.item_name == item_name)"),
+            ],
+        )
+        _, out_before = validate_and_compute(
+            safe_tab,
+            {"inputs": {"item_name": "سیمان"}},
+            date_from="2025-12-01",
+            date_to="2025-12-01",
+        )
+        self.assertEqual(out_before["safe_p"], 0.0)
+        self.assertEqual(out_before["cnt"], 0.0)
+
+    def test_bulk_recompute_updates_outputs_by_ids_and_date_range(self):
+        from rest_framework.test import APIClient
+
+        # ثبت دو رکورد فروش در تاریخ‌های 2026-02-01 و 2026-04-01
+        _, out1 = validate_and_compute(
+            self.sales,
+            {"inputs": {"item_name": "سیمان", "count": 2}},
+            line=self.line1,
+            date_from="2026-02-01",
+            date_to="2026-02-01",
+        )
+        rec1 = FactoryTabRecord.objects.create(
+            tab=self.sales,
+            line=self.line1,
+            date_from="2026-02-01",
+            date_to="2026-02-01",
+            inputs={"item_name": "سیمان", "count": 2},
+            outputs=out1,
+        )
+        _, out2 = validate_and_compute(
+            self.sales,
+            {"inputs": {"item_name": "سیمان", "count": 5}},
+            line=self.line1,
+            date_from="2026-04-01",
+            date_to="2026-04-01",
+        )
+        rec2 = FactoryTabRecord.objects.create(
+            tab=self.sales,
+            line=self.line1,
+            date_from="2026-04-01",
+            date_to="2026-04-01",
+            inputs={"item_name": "سیمان", "count": 5},
+            outputs=out2,
+        )
+        self.assertEqual(rec1.outputs["unit_price"], 1000.0)
+        self.assertEqual(rec2.outputs["unit_price"], 1000.0)
+
+        # تغییر قیمت مرجع در تب لیست اجناس
+        self.r_cement_old.inputs = {"item_name": "سیمان", "price": 1500}
+        self.r_cement_old.save()
+        FactoryTabRecord.objects.create(
+            tab=self.goods,
+            line=self.line1,
+            date_from="2026-03-01",
+            date_to="2026-03-01",
+            inputs={"item_name": "سیمان", "price": 2200},
+            outputs={},
+        )
+
+        # بروزرسانی با انتخاب ID (فقط rec1)
+        resp1 = self.client.post(
+            "/api/factory-tab-records/bulk-recompute/",
+            {"tab": self.sales.id, "ids": [rec1.id]},
+            format="json",
+        )
+        self.assertEqual(resp1.status_code, 200)
+        self.assertEqual(resp1.data["updated_count"], 1)
+        rec1.refresh_from_db()
+        rec2.refresh_from_db()
+        self.assertEqual(rec1.outputs["unit_price"], 1500.0)
+        self.assertEqual(rec1.outputs["total_price"], 3000.0)
+        self.assertEqual(rec2.outputs["unit_price"], 1000.0)
+
+        # بروزرسانی با بازه تاریخ (فقط rec2)
+        resp2 = self.client.post(
+            "/api/factory-tab-records/bulk-recompute/",
+            {"tab": self.sales.id, "date_from": "2026-03-15", "date_to": "2026-04-30"},
+            format="json",
+        )
+        self.assertEqual(resp2.status_code, 200)
+        self.assertEqual(resp2.data["updated_count"], 1)
+        rec2.refresh_from_db()
+        self.assertEqual(rec2.outputs["unit_price"], 2200.0)
+        self.assertEqual(rec2.outputs["total_price"], 11000.0)

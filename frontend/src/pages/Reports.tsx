@@ -140,7 +140,7 @@ export default function Reports() {
     } finally { setExporting(null) }
   }
 
-  if (!isAdmin && !activeParent) return <EmptyState icon={<ActivityIcon className="h-10 w-10" />} title="دسترسی غیرمجاز" description="فقط ادمین‌ها می‌توانند گزارش‌ها را مشاهده کنند." />
+  if (!isAdmin && !activeParent) return <EmptyState icon={<ActivityIcon className="h-10 w-10" />} title="دسترسی غیرمجاز" description="مشاهده این بخش فقط برای مدیران مجاز است." />
 
   return (
     <div className="animate-fade-in space-y-5">

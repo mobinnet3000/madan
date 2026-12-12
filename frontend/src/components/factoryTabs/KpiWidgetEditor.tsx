@@ -715,7 +715,7 @@ export default function KpiWidgetEditor({
             title="محاسبه و آزمایش لحظه‌ای تمام کارت‌ها روی رکوردهای فعلی بدون ذخیره"
           >
             {previewing ? <Loader2 className="h-3 w-3 animate-spin" /> : <Play className="h-3 w-3" />}
-            <span>تست و پیش‌نمایش زنده</span>
+            <span>پیش‌نمایش زنده</span>
           </button>
         </div>
       </div>
