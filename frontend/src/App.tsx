@@ -15,6 +15,7 @@ import { COPYRIGHT_TEXT } from './constants'
 const Dashboard = lazy(() => import('./pages/Dashboard'))
 const Lines = lazy(() => import('./pages/Lines'))
 const Logs = lazy(() => import('./pages/Logs'))
+const ParentTabHub = lazy(() => import('./pages/ParentTabHub'))
 const FactoryTabs = lazy(() => import('./pages/FactoryTabs'))
 const Reports = lazy(() => import('./pages/Reports'))
 const Settings = lazy(() => import('./pages/Settings'))
@@ -72,32 +73,31 @@ function AppInner() {
 
   return (
     <FactoryProvider>
-      <div className="flex h-screen overflow-hidden bg-grid">
+      <div className="flex h-screen flex-col overflow-hidden bg-topo">
         <Sidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
-        <div className="flex flex-1 flex-col overflow-hidden">
-          <Topbar onMenuClick={() => setSidebarOpen(true)} />
-          <main className="flex flex-1 flex-col overflow-y-auto">
-            <div className="mx-auto w-full max-w-7xl flex-1 px-4 py-5 sm:px-6 sm:py-6">
-              <AnimatePresence mode="wait">
-                <Suspense fallback={<PageLoader />}>
-                  <Routes location={location} key={location.pathname}>
-                    <Route path="/" element={<Page><Dashboard /></Page>} />
-                    <Route path="/lines" element={<Page><Lines /></Page>} />
-                    <Route path="/logs" element={<Page><Logs /></Page>} />
-                    <Route path="/factory-tabs/:tabId" element={<Page><FactoryTabs /></Page>} />
-                    <Route path="/reports" element={<Page><Reports /></Page>} />
-                    <Route path="/settings" element={<Page><Settings /></Page>} />
-                    <Route path="/users" element={<Page><UsersPage /></Page>} />
-                    <Route path="/activity" element={<Page><ActivityLog /></Page>} />
-                  </Routes>
-                </Suspense>
-              </AnimatePresence>
-            </div>
-            <footer className="border-t border-[#e4ddd2]/80 bg-white/50 px-4 py-3 text-center text-[11px] font-medium text-ink-500 dark:border-slate-800 dark:bg-slate-900/40 dark:text-slate-400">
-              {COPYRIGHT_TEXT}
-            </footer>
-          </main>
-        </div>
+        <Topbar onMenuClick={() => setSidebarOpen(true)} />
+        <main className="flex flex-1 flex-col overflow-y-auto">
+          <div className="mx-auto w-full max-w-7xl flex-1 px-4 py-5 sm:px-6 sm:py-6">
+            <AnimatePresence>
+              <Suspense fallback={<PageLoader />}>
+                <Routes location={location} key={location.pathname}>
+                  <Route path="/" element={<Page><Dashboard /></Page>} />
+                  <Route path="/lines" element={<Page><Lines /></Page>} />
+                  <Route path="/logs" element={<Page><Logs /></Page>} />
+                  <Route path="/parent-tabs/:parentId" element={<Page><ParentTabHub /></Page>} />
+                  <Route path="/factory-tabs/:tabId" element={<Page><FactoryTabs /></Page>} />
+                  <Route path="/reports" element={<Page><Reports /></Page>} />
+                  <Route path="/settings" element={<Page><Settings /></Page>} />
+                  <Route path="/users" element={<Page><UsersPage /></Page>} />
+                  <Route path="/activity" element={<Page><ActivityLog /></Page>} />
+                </Routes>
+              </Suspense>
+            </AnimatePresence>
+          </div>
+          <footer className="border-t border-[#e4ddd2]/80 bg-white/50 px-4 py-3 text-center text-[11px] font-medium text-ink-500 dark:border-slate-800 dark:bg-slate-900/40 dark:text-slate-400">
+            {COPYRIGHT_TEXT}
+          </footer>
+        </main>
       </div>
     </FactoryProvider>
   )

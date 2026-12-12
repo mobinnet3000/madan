@@ -46,27 +46,68 @@ def normalize_report_filters(filters, allowed=ALLOWED_REPORT_FILTERS):
     return [f for f in allowed if f in seen]
 
 
+def _tab_inputs_list(tab):
+    cache = getattr(tab, "_run_cache", None)
+    if cache is not None and "inputs" in cache:
+        return cache["inputs"]
+    items = list(tab.inputs.all())
+    if cache is not None:
+        cache["inputs"] = items
+    return items
+
+
+def _tab_outputs_list(tab):
+    cache = getattr(tab, "_run_cache", None)
+    if cache is not None and "outputs" in cache:
+        return cache["outputs"]
+    items = list(tab.outputs.all())
+    if cache is not None:
+        cache["outputs"] = items
+    return items
+
+
 def _field_refs(tab):
     """ارجاع‌های عددی: {"out.key"/"in.key": label} + ارجاع‌های بین‌تبی."""
-    from .factory_tabs import cross_tab_refs, norm_tab_key, other_tabs
+    from .factory_tabs import norm_tab_key, other_tabs
+
+    cache = getattr(tab, "_run_cache", None)
+    if cache is not None and "field_refs" in cache:
+        return dict(cache["field_refs"])
 
     refs = {}
-    for o in tab.outputs.all():
+    for o in _tab_outputs_list(tab):
         refs[f"out.{o.key}"] = o.name
-    for i in tab.inputs.filter(input_type="number"):
-        refs[f"in.{i.key}"] = i.name
-    for other in other_tabs(tab):
+    for i in _tab_inputs_list(tab):
+        if i.input_type == "number":
+            refs[f"in.{i.key}"] = i.name
+    qs_others = other_tabs(tab)
+    if hasattr(qs_others, "prefetch_related"):
+        qs_others = qs_others.prefetch_related("inputs", "outputs")
+    for other in qs_others:
         prefix = norm_tab_key(other.key)
-        for i in other.inputs.filter(input_type="number"):
-            refs[f"{prefix}.in.{i.key}"] = f"{other.name} › {i.name}"
+        for i in other.inputs.all():
+            if i.input_type == "number":
+                refs[f"{prefix}.in.{i.key}"] = f"{other.name} › {i.name}"
         for o in other.outputs.all():
             refs[f"{prefix}.out.{o.key}"] = f"{other.name} › {o.name}"
+    if cache is not None:
+        cache["field_refs"] = dict(refs)
     return refs
 
 
 def _cat_refs(tab):
     """ارجاع‌های دسته‌ای (select/text): {"in.key": label}."""
-    return {f"in.{i.key}": i.name for i in tab.inputs.filter(input_type__in=("select", "text"))}
+    cache = getattr(tab, "_run_cache", None)
+    if cache is not None and "cat_refs" in cache:
+        return dict(cache["cat_refs"])
+    cats = {
+        f"in.{i.key}": i.name
+        for i in _tab_inputs_list(tab)
+        if i.input_type in ("select", "text")
+    }
+    if cache is not None:
+        cache["cat_refs"] = dict(cats)
+    return cats
 
 
 def _is_cross(ref):
@@ -184,18 +225,27 @@ def _week_key(d):
 
 def _record_rows(tab, records):
     rows = []
+    jcache = {}
     for r in records:
         outputs = r.outputs or {}
         inputs = r.inputs or {}
         d = r.date_from
         d_to = r.date_to or d
+        d_lbl = jcache.get(d)
+        if d_lbl is None:
+            d_lbl = to_jalali(d)
+            jcache[d] = d_lbl
+        d_to_lbl = jcache.get(d_to)
+        if d_to_lbl is None:
+            d_to_lbl = to_jalali(d_to)
+            jcache[d_to] = d_to_lbl
         rows.append(
             {
                 "id": r.id,
                 "date": d.isoformat(),
-                "date_label": to_jalali(d),
+                "date_label": d_lbl,
                 "date_to": d_to.isoformat(),
-                "date_to_label": to_jalali(d_to),
+                "date_to_label": d_to_lbl,
                 "week": _week_key(d),
                 "month": d.strftime("%Y-%m"),
                 "hour": r.hour.strftime("%H:00") if r.hour else None,
@@ -1104,6 +1154,10 @@ def _to_num(v):
 
 def _all_tab_columns(tab):
     """ستون‌های قابل انتخاب/فیلتر تب: متادیتا + تمام ورودی‌ها + تمام خروجی‌ها."""
+    cache = getattr(tab, "_run_cache", None)
+    if cache is not None and "all_cols" in cache:
+        return list(cache["all_cols"])
+
     cols = []
     line_mode = getattr(tab, "line_mode", "required" if getattr(tab, "require_line", True) else "optional")
     contractor_mode = getattr(tab, "contractor_mode", "required" if getattr(tab, "contractor_required", False) else "optional")
@@ -1119,7 +1173,7 @@ def _all_tab_columns(tab):
     if contractor_mode != "disabled":
         cols.append({"key": "meta.contractor", "label": "پیمانکار", "type": "text", "unit": "", "default": True})
 
-    for inp in tab.inputs.all():
+    for inp in _tab_inputs_list(tab):
         cols.append({
             "key": f"in.{inp.key}",
             "label": inp.name,
@@ -1127,7 +1181,7 @@ def _all_tab_columns(tab):
             "unit": inp.unit or "",
             "default": True,
         })
-    for out in tab.outputs.all():
+    for out in _tab_outputs_list(tab):
         cols.append({
             "key": f"out.{out.key}",
             "label": out.name,
@@ -1136,17 +1190,25 @@ def _all_tab_columns(tab):
             "default": True,
         })
     cols.append({"key": "meta.note", "label": "توضیحات", "type": "text", "unit": "", "default": True})
+    if cache is not None:
+        cache["all_cols"] = list(cols)
     return cols
 
 
 def _all_filterable_refs(tab):
     """نگاشت کلید فیلد -> برچسب برای اعتبارسنجی شرط‌های فیلتر."""
+    cache = getattr(tab, "_run_cache", None)
+    if cache is not None and "filterable_refs" in cache:
+        return dict(cache["filterable_refs"])
+
     refs = {k: lbl for k, lbl, _ in _META_FIELD_DEFS}
-    for inp in tab.inputs.all():
+    for inp in _tab_inputs_list(tab):
         refs[f"in.{inp.key}"] = inp.name
-    for out in tab.outputs.all():
+    for out in _tab_outputs_list(tab):
         refs[f"out.{out.key}"] = out.name
     refs.update(_field_refs(tab))
+    if cache is not None:
+        cache["filterable_refs"] = dict(refs)
     return refs
 
 
@@ -1890,6 +1952,21 @@ def _build_row_env(rows, tab, numeric=None):
 
 def _execute_report_on_rows(tab, report, rows, applied, tab_meta):
     """اجرای مشترک متریک‌ها و ویجت‌ها روی سطرهای نرمال‌شده (مشترک بین تب و توقفات)."""
+    prev_cache = getattr(tab, "_run_cache", None)
+    tab._run_cache = {}
+    try:
+        return _execute_report_on_rows_inner(tab, report, rows, applied, tab_meta)
+    finally:
+        if prev_cache is None:
+            try:
+                delattr(tab, "_run_cache")
+            except AttributeError:
+                pass
+        else:
+            tab._run_cache = prev_cache
+
+
+def _execute_report_on_rows_inner(tab, report, rows, applied, tab_meta):
     numeric = _field_refs(tab)
     labels = dict(numeric)
     for m in report.metrics or []:
@@ -2127,8 +2204,13 @@ def _apply_downtime_params(qs, params, allowed):
 
 def _downtime_rows(logs):
     rows = []
+    jcache = {}
     for l in logs:
         d = l.date
+        d_lbl = jcache.get(d)
+        if d_lbl is None:
+            d_lbl = to_jalali(d)
+            jcache[d] = d_lbl
         dt = float(l.downtime_hours or 0.0)
         rt = float(l.runtime_hours or 0.0)
         tot = dt + rt
@@ -2149,9 +2231,9 @@ def _downtime_rows(logs):
             {
                 "id": l.id,
                 "date": d.isoformat(),
-                "date_label": to_jalali(d),
+                "date_label": d_lbl,
                 "date_to": d.isoformat(),
-                "date_to_label": to_jalali(d),
+                "date_to_label": d_lbl,
                 "week": _week_key(d),
                 "month": d.strftime("%Y-%m"),
                 "hour": l.shift.start_time.strftime("%H:00") if l.shift and l.shift.start_time else None,

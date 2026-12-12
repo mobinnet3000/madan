@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Plus, Trash2, Loader2, AlertTriangle, Save } from 'lucide-react'
+import { Plus, Trash2, Loader2, AlertTriangle, Save, Download } from 'lucide-react'
 import { useFactory } from '../../store/FactoryContext'
 import { useAuth } from '../../store/AuthContext'
 import { useToast } from '../ui/Toast'
@@ -7,8 +7,10 @@ import { hasPerm } from '../../constants'
 import {
   createFactoryTab,
   deleteFactoryTab,
+  exportFactoryTabJson,
   getFactoryTabFormulaVars,
   getFactoryTabs,
+  getParentTabs,
   updateFactoryTab,
   validateTabFormula,
   type TabFormulaVar,
@@ -19,6 +21,7 @@ import {
   type FactoryTabColor,
   type FactoryTabFull,
   type FactoryTabIcon,
+  type ParentTabFull,
   type TabFieldMode,
 } from '../../types'
 import { TAB_COLOR_BG, tabColorBg, tabIcon } from '../../utils/tabIcons'
@@ -155,6 +158,8 @@ export default function TabSettingsPanel({ tabId, onChanged }: { tabId: number; 
 
   const [full, setFull] = useState<FactoryTabFull | null>(null)
   const [allFactoryTabs, setAllFactoryTabs] = useState<FactoryTabFull[]>([])
+  const [parentTabs, setParentTabs] = useState<ParentTabFull[]>([])
+  const [parentId, setParentId] = useState<string>('')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [step, setStep] = useState<1 | 2 | 3>(1)
@@ -182,11 +187,16 @@ export default function TabSettingsPanel({ tabId, onChanged }: { tabId: number; 
     setLoading(true)
     setChecks({})
     try {
-      const all = await getFactoryTabs({ factory: selectedFactory.id })
+      const [all, pts] = await Promise.all([
+        getFactoryTabs({ factory: selectedFactory.id }),
+        getParentTabs({ factory: selectedFactory.id }),
+      ])
       setAllFactoryTabs(all)
+      setParentTabs(pts)
       const found = all.find((t) => t.id === tabId) ?? null
       if (found) {
         setFull(found)
+        setParentId(found.parent ? String(found.parent) : '')
         setName(found.name)
         setKey(found.key)
         setDescription(found.description || '')
@@ -315,6 +325,7 @@ export default function TabSettingsPanel({ tabId, onChanged }: { tabId: number; 
     try {
       await updateFactoryTab(full.id, {
         factory: selectedFactory.id,
+        parent: parentId ? Number(parentId) : null,
         key: key.trim(), name: name.trim(), description,
         icon, color, record_type: recordType,
         line_mode: lineMode,
@@ -346,6 +357,27 @@ export default function TabSettingsPanel({ tabId, onChanged }: { tabId: number; 
     } finally { setSaving(false) }
   }
 
+  const exportTabJson = async () => {
+    if (!full) return
+    try {
+      const data = await exportFactoryTabJson(full.id)
+      const jsonStr = JSON.stringify(data, null, 2)
+      const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `${full.key || 'tab'}.tab.json`
+      document.body.appendChild(a)
+      a.click()
+      document.body.removeChild(a)
+      URL.revokeObjectURL(url)
+      try { await navigator.clipboard.writeText(jsonStr) } catch {}
+      notify('ساختار کامل تب (بدون رکوردها) به‌صورت JSON دانلود و در کلیپ‌بورد کپی شد')
+    } catch (e: unknown) {
+      notify(e instanceof Error ? e.message : 'خطا در خروجی JSON', 'error')
+    }
+  }
+
   const varGroups = useMemo(() => {
     const map = new Map<string, TabFormulaVar[]>()
     formulaVars.forEach((v) => {
@@ -372,20 +404,25 @@ export default function TabSettingsPanel({ tabId, onChanged }: { tabId: number; 
           تنظیمات تب «{full?.name ?? '—'}»
         </div>
         {canEdit && full && (
-          <button className="btn-ghost !h-8 !px-2 text-xs !text-rose-600" onClick={removeTab} disabled={saving}>
-            <Trash2 className="h-3.5 w-3.5" /> حذف تب
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button className="btn-outline !h-8 !px-2.5 text-xs" onClick={exportTabJson} disabled={saving} title="دانلود و کپی ساختار کامل تب در قالب JSON">
+              <Download className="h-3.5 w-3.5" /> خروجی JSON تب
+            </button>
+            <button className="btn-ghost !h-8 !px-2 text-xs !text-rose-600" onClick={removeTab} disabled={saving}>
+              <Trash2 className="h-3.5 w-3.5" /> حذف تب
+            </button>
+          </div>
         )}
       </div>
 
-      <div className="flex gap-1.5">
+      <div className="tab-pill-bar w-full">
         {([
           [1, '۱. مشخصات و آیکون'],
           [2, '۲. ورودی‌ها'],
           [3, '۳. خروجی‌ها و فرمول‌ها'],
         ] as const).map(([s, l]) => (
           <button key={s} type="button" onClick={() => setStep(s)}
-            className={`flex-1 rounded-xl px-2 py-2 text-xs font-bold transition sm:text-sm ${step === s ? 'bg-brand-50 text-brand-700 ring-1 ring-brand-200 dark:bg-brand-950/40 dark:text-brand-300 dark:ring-brand-900/50' : 'bg-ink-50 text-ink-500 dark:bg-slate-800/60 dark:text-slate-400'}`}>
+            className={`flex-1 justify-center tab-pill ${step === s ? 'tab-pill-active' : 'tab-pill-idle'}`}>
             {l}
           </button>
         ))}
@@ -413,6 +450,18 @@ export default function TabSettingsPanel({ tabId, onChanged }: { tabId: number; 
                 <option value="daily">روزانه (چند رکورد در روز با ساعت)</option>
               </select>
               <p className="mt-1 text-[11px] text-ink-400 dark:text-slate-500">«روزانه» هنگام ثبت رکورد ساعت هم می‌خواهد.</p>
+            </div>
+            <div>
+              <label className="label">تب مادر (دسته‌بندی منو)</label>
+              <select className="input" value={parentId} onChange={(e) => setParentId(e.target.value)}>
+                <option value="">— بدون تب مادر (دسته‌بندی‌نشده) —</option>
+                {parentTabs.map((pt) => (
+                  <option key={pt.id} value={pt.id}>
+                    {pt.name}{!pt.is_active ? ' (غیرفعال)' : ''}
+                  </option>
+                ))}
+              </select>
+              <p className="mt-1 text-[11px] text-ink-400 dark:text-slate-500">تعیین می‌کند این تب زیرمجموعه کدام بخش اصلی در منوی بالا نمایش داده شود.</p>
             </div>
             <div className="col-span-1 sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50/50 p-3 dark:border-slate-800 dark:bg-slate-900/40">
               <div className="mb-2 flex items-center justify-between">

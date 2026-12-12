@@ -50,6 +50,7 @@ export interface Factory {
   lines: ProductionLine[]
   failure_reasons: FailureReason[]
   contractors: Contractor[]
+  parent_tabs?: ParentTabBrief[]
   report_tabs?: FactoryTabBrief[]
 }
 
@@ -139,6 +140,7 @@ export interface PermissionDef {
   group: string
   tab_id?: number
   tab_name?: string
+  parent_name?: string
   factory_id?: number
   factory_name?: string
 }
@@ -262,8 +264,79 @@ export const FACTORY_TAB_COLORS: FactoryTabColor[] = [
   'indigo', 'lime', 'cyan', 'fuchsia',
 ]
 
+export interface ParentTabBrief {
+  id: number
+  key: string
+  name: string
+  description: string
+  icon: FactoryTabIcon
+  color: FactoryTabColor
+  order: number
+  is_active: boolean
+  disabled_message?: string
+}
+
+export interface ParentTabFull extends ParentTabBrief {
+  factory: number
+  created_at: string
+  updated_at: string
+}
+
+export type DashboardDateRangeMode = 'today' | '7d' | '30d' | 'jalali_month' | 'custom' | 'all'
+export type DashboardColSpan = 'half' | 'full' | 'third'
+
+export interface FactoryDashboardItem {
+  id: number
+  factory: number
+  title: string
+  report: number
+  report_name: string
+  report_scope: 'tab' | 'downtime'
+  tab_id: number | null
+  tab_name: string | null
+  parent_tab_name: string | null
+  widget: number | null
+  widget_title: string | null
+  widget_type: string | null
+  date_range_mode: DashboardDateRangeMode
+  date_from: string | null
+  date_to: string | null
+  col_span: DashboardColSpan
+  target_roles: Role[]
+  target_users: number[]
+  order: number
+  is_active: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface FactoryDashboardItemRun {
+  item: FactoryDashboardItem
+  tab: FactoryTabBrief | null
+  run: FactoryTabReportRun
+}
+
+export interface PdfReportTemplate {
+  id: number
+  factory: number
+  scope: 'all' | 'tab' | 'downtime'
+  tab: number | null
+  tab_name: string | null
+  title: string
+  subtitle: string
+  selected_widgets: number[]
+  include_raw_table: boolean
+  include_charts: boolean
+  is_default: boolean
+  is_active: boolean
+  created_at: string
+  updated_at: string
+}
+
 export interface FactoryTabBrief {
   id: number
+  parent?: number | null
+  parent_name?: string | null
   key: string
   name: string
   description: string

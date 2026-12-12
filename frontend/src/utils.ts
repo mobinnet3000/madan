@@ -1,3 +1,5 @@
+import { htmlToPdf } from './utils/pdf/printer'
+
 // ── تبدیل تاریخ میلادی به شمسی (Jalali) ─────────────────────────────
 const div = (a: number, b: number) => Math.floor(a / b)
 const mod = (a: number, b: number) => a - Math.floor(a / b) * b
@@ -428,46 +430,6 @@ export async function exportToExcel(
   XLSX.writeFile(wb, `${fileName}.xlsx`)
 }
 
-function htmlToPdf(
-  html: string,
-  fileName: string,
-): void {
-  // Create a hidden iframe
-  const iframe = document.createElement('iframe')
-  iframe.style.position = 'absolute'
-  iframe.style.width = '0'
-  iframe.style.height = '0'
-  iframe.style.border = 'none'
-  document.body.appendChild(iframe)
-
-  // Write the HTML content
-  const iframeDoc = iframe.contentWindow?.document
-  if (!iframeDoc) {
-    // Fallback: open in new window
-    const win = window.open('', '_blank')
-    win?.document.write(html)
-    win?.document.close()
-    win?.focus()
-    win?.print()
-    return
-  }
-
-  iframeDoc.open()
-  iframeDoc.write(html)
-  iframeDoc.close()
-
-  // Wait for fonts to load, then print
-  setTimeout(() => {
-    iframe.contentWindow?.focus()
-    iframe.contentWindow?.print()
-
-    // Clean up after print dialog closes
-    setTimeout(() => {
-      document.body.removeChild(iframe)
-    }, 1000)
-  }, 500)
-}
-
 export async function exportToPdf(
   rows: Record<string, string | number>[],
   fileName: string,
@@ -499,18 +461,18 @@ export async function exportToPdf(
 <title>${esc(title)}</title>
 <style>
   @font-face {
-    font-family: 'Vazirmatn';
-    src: url('/fonts/Vazirmatn-FD-Regular.ttf') format('truetype');
-    font-weight: normal;
+    font-family: 'IRANYekan';
+    src: url('/fonts/IRANYekan-Regular.ttf') format('truetype');
+    font-weight: 400;
   }
   @font-face {
-    font-family: 'Vazirmatn';
-    src: url('/fonts/Vazirmatn-FD-Bold.ttf') format('truetype');
-    font-weight: bold;
+    font-family: 'IRANYekan';
+    src: url('/fonts/IRANYekan-Bold.ttf') format('truetype');
+    font-weight: 700;
   }
   * { margin: 0; padding: 0; box-sizing: border-box; }
   body {
-    font-family: 'Vazirmatn', Tahoma, sans-serif;
+    font-family: 'IRANYekan', Tahoma, sans-serif;
     direction: rtl;
     padding: 20px;
     color: #1e293b;

@@ -108,7 +108,7 @@ function renderChart(cfg: PdfChartConfig): string {
     const pct = Math.max(3, Math.round((v / max) * 100))
     const col = d?.color ?? colors[idx % colors.length]
     const valLbl = `<div style="font-size:5.5px;font-weight:700;color:#1e293b;white-space:nowrap;line-height:1">${v ? esc(String(Math.round(v * 10) / 10)) : '—'}</div>`
-    return `<div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:2px;min-width:0;min-height:0">${valLbl}<div style="width:100%;max-width:${N > 16 ? '13px' : N > 10 ? '20px' : '30px'};height:${pct}%;min-height:4px;border-radius:3px 3px 0 0;background:linear-gradient(180deg,${col} 0%,${col}cc 100%);flex-shrink:0"></div></div>`
+    return `<div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:2px;min-width:0;min-height:0">${valLbl}<div style="width:100%;max-width:${N > 16 ? '13px' : N > 10 ? '20px' : '30px'};height:${pct}%;min-height:4px;background:${col};flex-shrink:0"></div></div>`
   }).join('')
   const title = esc(cfg.title ?? 'نمودار')
   const unit = cfg.datasets[0]?.label ? ` · واحد: ${esc(cfg.datasets[0].label)}` : ''
@@ -130,7 +130,10 @@ function renderTable<T extends Record<string, unknown>>(cfg: PdfTableConfig<T>):
     ...cols.map((c) => `<th style="${c.width ? `width:${esc(c.width)};` : ''}${c.align ? `text-align:${esc(c.align)};` : ''}">${esc(c.header)}</th>`),
   ].join('')
   const variantClass = cfg.variant ?? (cfg.bordered ? 'bordered' : cfg.striped === false ? '' : 'striped')
-  const bodyRows = rows.slice(0, cfg.maxRows ?? 100000).map((r, idx) => {
+  const limit = cfg.maxRows ?? 400
+  const sliced = rows.slice(0, limit)
+  const truncatedNote = rows.length > sliced.length ? `<div style="font-size:6px;color:#64748b;padding:3px 6px;text-align:right">نمایش ${sliced.length} از ${rows.length} رکورد در خروجی PDF (برای مشاهده کامل از اکسل استفاده کنید)</div>` : ''
+  const bodyRows = sliced.map((r, idx) => {
     const cells = cols.map((c) => {
       const raw = (r as Record<string, unknown>)[c.key]
       const val = c.format ? c.format(raw, r) : raw == null || raw === '' ? '—' : String(raw)
@@ -141,7 +144,7 @@ function renderTable<T extends Record<string, unknown>>(cfg: PdfTableConfig<T>):
     }).join('')
     return `<tr>${showNumbers ? `<td>${idx + 1}</td>` : ''}${cells}</tr>`
   }).join('')
-  return `<div class="pdf-table-wrap"><table class="pdf-table ${esc(variantClass)}"><thead><tr>${headerCells}</tr></thead><tbody>${bodyRows}</tbody></table></div>`
+  return `<div class="pdf-table-wrap">${truncatedNote}<table class="pdf-table ${esc(variantClass)}"><thead><tr>${headerCells}</tr></thead><tbody>${bodyRows}</tbody></table></div>`
 }
 
 function renderTables(tables?: PdfTableConfig[]): string {
@@ -232,8 +235,8 @@ export function buildPdfHtml(input: Partial<PdfRenderOptions>): string {
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <title>${esc(opts.title)}</title>
 <style>
-@font-face{font-family:'Vazirmatn';src:url('/fonts/Vazirmatn-FD-Regular.ttf') format('truetype');font-weight:400}
-@font-face{font-family:'Vazirmatn';src:url('/fonts/Vazirmatn-FD-Bold.ttf') format('truetype');font-weight:700}
+@font-face{font-family:'IRANYekan';src:url('/fonts/IRANYekan-Regular.ttf') format('truetype');font-weight:400;font-style:normal}
+@font-face{font-family:'IRANYekan';src:url('/fonts/IRANYekan-Bold.ttf') format('truetype');font-weight:700;font-style:normal}
 ${css}
 .pdf-page-pill .pg::after {
   content: counter(page);
@@ -364,7 +367,7 @@ export const PDF_A4_DIMS = { width: '210mm', height: '297mm' } as const
 export const PDF_MARGINS_DEFAULT = { top: '14mm', right: '10mm', bottom: '14mm', left: '10mm' } as const
 export function cssForPageSize(size: import('./types').PdfPageSize): string { return `@page{size:${size}}` }
 export function orientationCss(o: import('./types').PdfOrientation): string { return o === 'landscape' ? '@page{orientation:landscape}' : '' }
-export function fontFaceCss(): string { return "@font-face{font-family:'Vazirmatn';src:url('/fonts/Vazirmatn-FD-Regular.ttf')}" }
+export function fontFaceCss(): string { return "@font-face{font-family:'IRANYekan';src:url('/fonts/IRANYekan-Regular.ttf')}" }
 export function rtlCss(): string { return 'body{direction:rtl}' }
 export function ltrCss(): string { return 'body{direction:ltr}' }
 export function pageCounterCss(): string { return '.pdf-page-counter::after{content:counter(page)}' }

@@ -229,7 +229,7 @@ export default function MiningLoader({
   )
 }
 
-/** ویجت لودینگ مرکزی با پس‌زمینه بلور هنگام ارتباط و بارگذاری از پایگاه داده */
+/** نشانگر غیرمسدودکننده بارگذاری داده در بالای صفحه (بدون قفل کردن یا تار کردن کل صفحه) */
 export function GlobalMiningRequestLoader() {
   const [state, setState] = useState({ active: 0, visible: false })
 
@@ -240,24 +240,16 @@ export function GlobalMiningRequestLoader() {
   return (
     <div
       dir="rtl"
-      className="fixed inset-0 z-[140] flex items-center justify-center bg-[#0f1821]/25 p-4 backdrop-blur-[5px] animate-fade-in dark:bg-slate-950/55"
+      className="pointer-events-none fixed inset-x-0 top-0 z-[140] flex flex-col items-center"
       aria-live="polite"
       aria-busy="true"
     >
-      <div className="flex w-full max-w-sm flex-col items-center gap-3 rounded-3xl border border-[#efa73f]/65 bg-white/95 px-8 py-7 text-center shadow-2xl backdrop-blur-xl dark:border-amber-500/40 dark:bg-slate-900/95">
-        <MiningSceneSvg size="xl" />
-        <div className="space-y-1">
-          <div className="flex items-center justify-center gap-2 text-base font-black text-ink-900 dark:text-white">
-            <span className="inline-block h-2.5 w-2.5 rounded-full bg-[#efa73f] animate-ping" />
-            <span>در حال بارگذاری و استخراج داده...</span>
-          </div>
-          <div className="text-xs font-medium text-ink-500 dark:text-slate-400">
-            ارتباط با پایگاه داده{state.active > 1 ? ` (${state.active} درخواست فعال)` : ''}
-          </div>
-        </div>
-        <div className="mt-1 h-2 w-full max-w-[230px] overflow-hidden rounded-full bg-ink-100 dark:bg-slate-800">
-          <div className="mining-progress-bar h-full w-1/2 rounded-full bg-gradient-to-r from-[#efa73f] via-[#f59e0b] to-[#c92127]" />
-        </div>
+      <div className="h-1 w-full overflow-hidden bg-amber-100/80 dark:bg-slate-800">
+        <div className="mining-progress-bar h-full w-1/2 bg-gradient-to-r from-[#efa73f] via-[#f59e0b] to-[#c92127]" />
+      </div>
+      <div className="mt-2 inline-flex items-center gap-2 rounded-full border border-[#efa73f]/70 bg-white/95 px-3.5 py-1.5 text-xs font-bold text-[#0f1821] shadow-md dark:border-amber-500/40 dark:bg-slate-900/95 dark:text-white">
+        <span className="inline-block h-2 w-2 rounded-full bg-[#efa73f] animate-ping" />
+        <span>در حال بارگذاری داده...{state.active > 1 ? ` (${state.active})` : ''}</span>
       </div>
     </div>
   )

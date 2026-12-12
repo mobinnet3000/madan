@@ -1,6 +1,10 @@
 import { api } from './client'
 import { buildQuery, fetchAll } from './base'
 import type {
+  FactoryDashboardItem,
+  FactoryDashboardItemRun,
+  PdfReportTemplate,
+  ParentTabFull,
   FactoryTabBrief,
   FactoryTabFull,
   FactoryTabRecord,
@@ -14,6 +18,53 @@ import type {
   FactoryTabWidget,
 } from '../types'
 
+export const getParentTabs = (filters: { factory?: number; active?: number } = {}) =>
+  api.get<ParentTabFull[]>('/parent-tabs/', { params: filters }).then((r) => r.data)
+
+export const createParentTab = (payload: Record<string, unknown>) =>
+  api.post<ParentTabFull>('/parent-tabs/', payload).then((r) => r.data)
+
+export const updateParentTab = (id: number, payload: Record<string, unknown>) =>
+  api.patch<ParentTabFull>(`/parent-tabs/${id}/`, payload).then((r) => r.data)
+
+export const deleteParentTab = (id: number) =>
+  api.delete(`/parent-tabs/${id}/`)
+
+export const getDashboardItems = (filters: { factory?: number; manage?: number } = {}) =>
+  api.get<FactoryDashboardItem[]>('/dashboard-items/', { params: filters }).then((r) => r.data)
+
+export const createDashboardItem = (payload: Record<string, unknown>) =>
+  api.post<FactoryDashboardItem>('/dashboard-items/', payload).then((r) => r.data)
+
+export const updateDashboardItem = (id: number, payload: Record<string, unknown>) =>
+  api.patch<FactoryDashboardItem>(`/dashboard-items/${id}/`, payload).then((r) => r.data)
+
+export const deleteDashboardItem = (id: number) =>
+  api.delete(`/dashboard-items/${id}/`)
+
+export const runDashboardItem = (id: number) =>
+  api.get<FactoryDashboardItemRun>(`/dashboard-items/${id}/run/`).then((r) => r.data)
+
+export const runAllDashboardItems = (filters: { factory?: number; manage?: number } = {}) =>
+  api
+    .get<{ items: FactoryDashboardItem[]; runs: Record<string, FactoryDashboardItemRun> }>(
+      '/dashboard-items/run-all/',
+      { params: filters },
+    )
+    .then((r) => r.data)
+
+export const getPdfTemplates = (filters: { factory?: number; tab?: number; active?: number } = {}) =>
+  api.get<PdfReportTemplate[]>('/pdf-templates/', { params: filters }).then((r) => r.data)
+
+export const createPdfTemplate = (payload: Record<string, unknown>) =>
+  api.post<PdfReportTemplate>('/pdf-templates/', payload).then((r) => r.data)
+
+export const updatePdfTemplate = (id: number, payload: Record<string, unknown>) =>
+  api.patch<PdfReportTemplate>(`/pdf-templates/${id}/`, payload).then((r) => r.data)
+
+export const deletePdfTemplate = (id: number) =>
+  api.delete(`/pdf-templates/${id}/`)
+
 export const getFactoryTabs = (filters: { factory?: number; active?: number } = {}) =>
   api.get<FactoryTabFull[]>('/factory-tabs/', { params: filters }).then((r) => r.data)
 
@@ -25,6 +76,18 @@ export const updateFactoryTab = (id: number, payload: Record<string, unknown>) =
 
 export const deleteFactoryTab = (id: number) =>
   api.delete(`/factory-tabs/${id}/`)
+
+export const exportFactoryTabJson = (tabId: number) =>
+  api.get<Record<string, unknown>>(`/factory-tabs/${tabId}/export-json/`).then((r) => r.data)
+
+export const importFactoryTabJson = (payload: {
+  factory: number
+  parent?: number | string | null
+  key?: string
+  name?: string
+  auto_rename?: boolean
+  payload: Record<string, unknown>
+}) => api.post<FactoryTabFull>('/factory-tabs/import-json/', payload).then((r) => r.data)
 
 export function getFactoryTabSchema(tabId: number) {
   return api.get<FactoryTabSchema>(`/factory-tabs/${tabId}/schema/`).then((r) => r.data)

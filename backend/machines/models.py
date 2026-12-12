@@ -390,6 +390,71 @@ TAB_FIELD_MODE_CHOICES = [
     ("disabled", "غیرفعال (حذف از تب)"),
 ]
 
+DEFAULT_PARENT_TABS = [
+    ("exploration", "اکتشاف", "map-pin", "amber", 0),
+    ("extraction", "استخراج", "layers", "orange", 1),
+    ("processing", "فرآوری", "factory", "emerald", 2),
+    ("asset-management", "مدیریت دارایی‌ها", "wrench", "slate", 3),
+]
+
+
+class ParentTab(models.Model):
+    """تب مادر برای دسته‌بندی تب‌های کارخانه (مثلاً اکتشاف، استخراج، فرآوری، مدیریت دارایی‌ها)."""
+
+    factory = models.ForeignKey(
+        Factory,
+        on_delete=models.CASCADE,
+        related_name="parent_tabs",
+        verbose_name="کارخانه",
+    )
+    key = models.SlugField(max_length=60, verbose_name="کلید (Key)")
+    name = models.CharField(max_length=100, verbose_name="نام تب مادر")
+    description = models.TextField(blank=True, verbose_name="توضیحات")
+    icon = models.CharField(max_length=30, choices=TAB_ICON_CHOICES, default="layers", verbose_name="آیکون")
+    color = models.CharField(max_length=20, choices=TAB_COLOR_CHOICES, default="amber", verbose_name="رنگ")
+    order = models.PositiveIntegerField(default=0, verbose_name="ترتیب")
+    is_active = models.BooleanField(default=True, verbose_name="فعال")
+    disabled_message = models.TextField(
+        blank=True,
+        default="",
+        verbose_name="پیام خطای زمان غیرفعال بودن",
+    )
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name="زمان ثبت")
+    updated_at = models.DateTimeField(auto_now=True, verbose_name="آخرین ویرایش")
+
+    class Meta:
+        verbose_name = "تب مادر"
+        verbose_name_plural = "تب‌های مادر"
+        ordering = ["factory", "order", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["factory", "key"], name="uniq_parent_tab_key_per_factory"
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.factory.name} - {self.name}"
+
+
+def ensure_default_parent_tabs(factory):
+    """ایجاد تب‌های مادر پیش‌فرض برای کارخانه در صورت نبود."""
+    if not factory or not factory.pk:
+        return
+    if ParentTab.objects.filter(factory=factory).exists():
+        return
+    ParentTab.objects.bulk_create([
+        ParentTab(
+            factory=factory,
+            key=key,
+            name=name,
+            icon=icon,
+            color=color,
+            order=order,
+            is_active=True,
+        )
+        for key, name, icon, color, order in DEFAULT_PARENT_TABS
+    ])
+
 
 class FactoryTab(models.Model):
     """تب داینامیک کارخانه — ساختار یکسان: ورودی‌ها + خروجی‌های فرمولی."""
@@ -399,6 +464,14 @@ class FactoryTab(models.Model):
         on_delete=models.CASCADE,
         related_name="report_tabs",
         verbose_name="کارخانه",
+    )
+    parent = models.ForeignKey(
+        ParentTab,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="children",
+        verbose_name="تب مادر",
     )
     key = models.SlugField(max_length=60, verbose_name="کلید (Key)")
     name = models.CharField(max_length=100, verbose_name="نام تب")
@@ -827,3 +900,146 @@ class FactoryTabWidget(models.Model):
                     )
                 except ValueError as e:
                     raise ValidationError({"config": str(e)})
+
+
+from django.db.models.signals import post_save
+from django.dispatch import receiver
+
+
+@receiver(post_save, sender=Factory)
+def _seed_default_parent_tabs(sender, instance, created, **kwargs):
+    if created:
+        ensure_default_parent_tabs(instance)
+
+
+DASHBOARD_DATE_RANGE_CHOICES = [
+    ("today", "امروز"),
+    ("7d", "۷ روز اخیر"),
+    ("30d", "۳۰ روز اخیر"),
+    ("jalali_month", "ماه جاری شمسی"),
+    ("custom", "بازه دلخواه"),
+    ("all", "همه تاریخ‌ها"),
+]
+
+DASHBOARD_COL_SPAN_CHOICES = [
+    ("half", "نصف عرض (۱/۲)"),
+    ("full", "تمام عرض (۱/۱)"),
+    ("third", "یک‌سوم عرض (۱/۳)"),
+]
+
+
+class FactoryDashboardItem(models.Model):
+    """آیتم قابل تنظیم داشبورد کارخانه — متصل به گزارش‌ها و ویجت‌های گزارش‌ساز."""
+
+    factory = models.ForeignKey(
+        Factory,
+        on_delete=models.CASCADE,
+        related_name="dashboard_items",
+        verbose_name="کارخانه",
+    )
+    title = models.CharField(max_length=150, blank=True, verbose_name="عنوان نمایشی")
+    report = models.ForeignKey(
+        FactoryTabReport,
+        on_delete=models.CASCADE,
+        related_name="dashboard_items",
+        verbose_name="گزارش منبع",
+    )
+    widget = models.ForeignKey(
+        FactoryTabWidget,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="dashboard_items",
+        verbose_name="ویجت انتخابی (نمودار / جدول)",
+    )
+    date_range_mode = models.CharField(
+        max_length=20,
+        choices=DASHBOARD_DATE_RANGE_CHOICES,
+        default="30d",
+        verbose_name="بازه تاریخی",
+    )
+    date_from = models.DateField(null=True, blank=True, verbose_name="از تاریخ")
+    date_to = models.DateField(null=True, blank=True, verbose_name="تا تاریخ")
+    col_span = models.CharField(
+        max_length=10,
+        choices=DASHBOARD_COL_SPAN_CHOICES,
+        default="half",
+        verbose_name="عرض در داشبورد",
+    )
+    target_roles = models.JSONField(
+        default=list,
+        blank=True,
+        verbose_name="نقش‌های مجاز (خالی = همه)",
+    )
+    target_users = models.ManyToManyField(
+        "auth.User",
+        blank=True,
+        related_name="dashboard_items",
+        verbose_name="اکانت‌های مجاز (خالی = همه)",
+    )
+    order = models.PositiveIntegerField(default=0, verbose_name="ترتیب")
+    is_active = models.BooleanField(default=True, verbose_name="فعال")
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name="زمان ثبت")
+    updated_at = models.DateTimeField(auto_now=True, verbose_name="آخرین ویرایش")
+
+    class Meta:
+        verbose_name = "آیتم داشبورد کارخانه"
+        verbose_name_plural = "آیتم‌های داشبورد کارخانه"
+        ordering = ["factory", "order", "id"]
+
+    def __str__(self):
+        label = self.title or (self.widget.title if self.widget_id else self.report.name)
+        return f"{self.factory.name} - {label}"
+
+
+PDF_TEMPLATE_SCOPE_CHOICES = [
+    ("all", "همه بخش‌ها و تب‌ها"),
+    ("tab", "تب مشخص کارخانه"),
+    ("downtime", "توقفات خط تولید"),
+]
+
+
+class PdfReportTemplate(models.Model):
+    """قالب پیش‌فرض گزارش خروجی PDF — تعریف‌شده توسط ادمین برای هر کارخانه و بخش."""
+
+    factory = models.ForeignKey(
+        Factory,
+        on_delete=models.CASCADE,
+        related_name="pdf_templates",
+        verbose_name="کارخانه",
+    )
+    scope = models.CharField(
+        max_length=20,
+        choices=PDF_TEMPLATE_SCOPE_CHOICES,
+        default="tab",
+        verbose_name="محدوده استفاده",
+    )
+    tab = models.ForeignKey(
+        FactoryTab,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="pdf_templates",
+        verbose_name="تب کارخانه (اختیاری)",
+    )
+    title = models.CharField(max_length=160, verbose_name="عنوان گزارش در هدر PDF")
+    subtitle = models.CharField(max_length=250, blank=True, verbose_name="زیرعنوان / توضیحات")
+    selected_widgets = models.JSONField(
+        default=list,
+        blank=True,
+        verbose_name="شناسه ویجت‌های پیش‌فرض",
+    )
+    include_raw_table = models.BooleanField(default=True, verbose_name="شامل جدول رکوردها")
+    include_charts = models.BooleanField(default=True, verbose_name="شامل نمودارها")
+    is_default = models.BooleanField(default=False, verbose_name="قالب پیش‌فرض")
+    is_active = models.BooleanField(default=True, verbose_name="فعال")
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name="زمان ثبت")
+    updated_at = models.DateTimeField(auto_now=True, verbose_name="آخرین ویرایش")
+
+    class Meta:
+        verbose_name = "قالب گزارش PDF"
+        verbose_name_plural = "قالب‌های گزارش PDF"
+        ordering = ["factory", "-is_default", "id"]
+
+    def __str__(self):
+        return f"{self.factory.name} - {self.title}"

@@ -2,7 +2,9 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { useParams } from 'react-router-dom'
 import { Plus, Pencil, Trash2, X, Filter, Loader2, Layers, BarChart3, ListChecks, Download, FileText, FileSpreadsheet, FileJson, Globe, ChevronDown, ChevronUp, Activity, Settings2, TableProperties, SlidersHorizontal, LayoutDashboard, Search, Table2, LayoutList, HelpCircle, Lock } from 'lucide-react'
 import TabReportPanel from '../components/factoryTabs/TabReportPanel'
-import TabSettingsPanel, { TabIconBadge } from '../components/factoryTabs/TabSettingsPanel'
+import TabSettingsPanel from '../components/factoryTabs/TabSettingsPanel'
+import PdfReportExportModal from '../components/reports/PdfReportExportModal'
+import { tabIcon } from '../utils/tabIcons'
 import ReportBuilderPanel from '../components/factoryTabs/ReportBuilderPanel'
 import { TabRecordForm, type TabFormState } from '../components/factoryTabs/TabRecordForm'
 import BulkRecordModal from '../components/factoryTabs/BulkRecordModal'
@@ -106,6 +108,8 @@ export default function FactoryTabs() {
   const [loadingReport, setLoadingReport] = useState(false)
   const [exporting, setExporting] = useState<ExportFormat | null>(null)
   const [showExportMenu, setShowExportMenu] = useState(false)
+  const [pdfBuilderOpen, setPdfBuilderOpen] = useState(false)
+  const [pdfPrepared, setPdfPrepared] = useState<{ columns: string[]; rows: Record<string, string | number>[]; totalCount: number }>({ columns: [], rows: [], totalCount: 0 })
   const [tabSchema, setTabSchema] = useState<FactoryTabSchema | null>(null)
   const [bulkModalOpen, setBulkModalOpen] = useState(false)
   const [customAggModes, setCustomAggModes] = useState<Record<string, AggregationMode>>({})
@@ -535,6 +539,84 @@ export default function FactoryTabs() {
     return params
   }, [filters])
 
+  const buildTabExportRows = (
+    allRecords: FactoryTabRecord[],
+    tabDef: FactoryTabBrief,
+  ): { columns: string[]; rows: Record<string, string | number>[]; outputKeys: string[] } => {
+    const inputDefs = tabDef.inputs ?? []
+    const outputKeys = Array.from(new Set(allRecords.flatMap((r) => Object.keys(r.outputs || {})))).sort((a, b) => a.localeCompare(b, 'fa'))
+    const inputNames = new Set(inputDefs.map((inp) => inp.name))
+
+    const rows: Record<string, string | number>[] = allRecords.map((r) => {
+      const row: Record<string, string | number> = {
+        'تاریخ': isDaily ? formatDate(r.date_from) : `${formatDate(r.date_from)} تا ${formatDate(r.date_to)}`,
+      }
+      if (hourMode !== 'disabled') row['ساعت'] = (r.hour || '').slice(0, 5) || '—'
+      if (lineMode !== 'disabled') row['خط'] = r.line?.name || '—'
+      if (contractorMode !== 'disabled') row['پیمانکار'] = r.contractor?.name || '—'
+
+      inputDefs.forEach((inp) => {
+        const raw = (r.inputs as Record<string, unknown> | undefined)?.[inp.key]
+        if (raw === undefined || raw === null || raw === '') {
+          row[inp.name] = '—'
+        } else if (inp.input_type === 'number' && !Number.isNaN(Number(raw))) {
+          row[inp.name] = round2(Number(raw))
+        } else {
+          row[inp.name] = String(raw)
+        }
+      })
+
+      outputKeys.forEach((k) => {
+        const v = (r.outputs as Record<string, unknown> | undefined)?.[k]
+        const baseLabel = tabOutputLabel(tabDef, k)
+        const colLabel = inputNames.has(baseLabel) ? `${baseLabel} (خروجی)` : baseLabel
+        if (v === undefined || v === null || v === '') {
+          row[colLabel] = '—'
+        } else if (typeof v === 'number') {
+          row[colLabel] = round2(v)
+        } else {
+          row[colLabel] = v as string | number
+        }
+      })
+
+      if (r.note) row['یادداشت'] = r.note.slice(0, 60)
+      return row
+    })
+
+    const cols = rows.length ? Object.keys(rows[0]) : []
+    return { columns: cols, rows, outputKeys }
+  }
+
+  const openCustomPdfBuilder = async () => {
+    if (!selectedTab) return
+    setShowExportMenu(false)
+    try {
+      const merged = {
+        ...filters,
+        tab: selectedTab.id,
+        search: debouncedSearch.trim() || undefined,
+        search_field: searchField !== 'all' ? searchField : undefined,
+      }
+      let allRecords: FactoryTabRecord[] = items
+      let totalCountHint = totalRecordsCount || items.length
+      // حداکثر یک درخواست سبک (۲۰۰ رکورد) برای جلوگیری از کوئری‌های پشت‌سرهم و اشغال رم در PDF
+      if (items.length === 0 || (totalRecordsCount > items.length && items.length < 200)) {
+        const res = await getFactoryTabRecords(
+          { ...merged, compact: 1, ordering: viewSettings.sortOrder },
+          1,
+          200,
+        )
+        allRecords = res.results
+        totalCountHint = res.total_records ?? res.count ?? res.results.length
+      }
+      const { columns, rows } = buildTabExportRows(allRecords, selectedTab)
+      setPdfPrepared({ columns, rows, totalCount: totalCountHint })
+      setPdfBuilderOpen(true)
+    } catch (e: unknown) {
+      notify(e instanceof Error ? e.message : 'خطا در آماده‌سازی داده‌های گزارش', 'error')
+    }
+  }
+
   const handleExport = async (fmt: ExportFormat) => {
     if (!canExport) { notify('شما دسترسی خروجی ندارید', 'error'); return }
     if (!selectedTab) { notify('تبی انتخاب نشده است', 'error'); return }
@@ -547,8 +629,17 @@ export default function FactoryTabs() {
         search_field: searchField !== 'all' ? searchField : undefined,
       }
       let allRecords: FactoryTabRecord[] = items
-      if (totalRecordsCount > items.length || viewSettings.viewMode === 'grouped' || tab === 'report') {
-        allRecords = await fetchAllFactoryTabRecords({ ...merged, compact: 1 }, 100)
+      if (fmt === 'pdf') {
+        if (items.length === 0 || (totalRecordsCount > items.length && items.length < 250)) {
+          const res = await getFactoryTabRecords(
+            { ...merged, compact: 1, ordering: viewSettings.sortOrder },
+            1,
+            250,
+          )
+          allRecords = res.results
+        }
+      } else if (totalRecordsCount > items.length || viewSettings.viewMode === 'grouped' || tab === 'report') {
+        allRecords = await fetchAllFactoryTabRecords({ ...merged, compact: 1 }, 500)
       }
       if (!allRecords.length) { notify('داده‌ای برای خروجی وجود ندارد', 'error'); return }
       const dateFrom = filters.date_from || ''
@@ -564,35 +655,29 @@ export default function FactoryTabs() {
       if (contractorName) chips.push({ label: 'پیمانکار', value: contractorName })
       if (dateFrom) chips.push({ label: 'از تاریخ', value: formatDate(dateFrom) })
       if (dateTo) chips.push({ label: 'تا تاریخ', value: formatDate(dateTo) })
-      const outputKeys = Array.from(new Set(allRecords.flatMap(r => Object.keys(r.outputs || {})))).sort((a, b) => a.localeCompare(b, 'fa'))
-      const rows: Record<string, string | number>[] = allRecords.map(r => {
-        const row: Record<string, string | number> = {
-          'تاریخ': isDaily ? formatDate(r.date_from) : `${formatDate(r.date_from)} تا ${formatDate(r.date_to)}`,
-        }
-        if (hourMode !== 'disabled') row['ساعت'] = (r.hour || '').slice(0, 5) || '—'
-        if (lineMode !== 'disabled') row['خط'] = r.line?.name || '—'
-        if (contractorMode !== 'disabled') row['پیمانکار'] = r.contractor?.name || '—'
-        outputKeys.forEach(k => {
-          const v = (r.outputs as Record<string, number>)[k]
-          row[tabOutputLabel(selectedTab, k)] = typeof v === 'number' ? round2(v) : (v as string | number) ?? '—'
-        })
-        if (r.note) row['یادداشت'] = r.note.slice(0, 60)
-        return row
-      })
+      const { rows, outputKeys } = buildTabExportRows(allRecords, selectedTab)
 
       if (fmt === 'pdf') {
         // PDF گزارش‌محور: KPI/نمودار/جدول‌های گزارش اول، جدول رکوردها آخر
         const { buildPdfHtml } = await import('../utils/pdf/renderer')
         const { htmlToPdf } = await import('../utils/pdf/printer')
         let run: FactoryTabReportRun | null = runData
-        if (!run) {
+        if (!run && reportId) {
           try { run = await runFactoryTabReport(Number(reportId), reportParams()) }
           catch { run = null }
+        }
+        const safeRun: FactoryTabReportRun = run ?? {
+          report: { id: 0, name: selectedTab.name, tab: { id: selectedTab.id, key: selectedTab.key, name: selectedTab.name } },
+          filters_applied: {},
+          record_count: allRecords.length,
+          metrics: [],
+          widgets: [],
+          meta: { engine: 'tab_reports/1', generated_at: new Date().toISOString(), max_records: 10000, widget_types: [] },
         }
         const opts = buildTabReportPdf({
           title, factoryName: selectedFactory?.name ?? '',
           factoryAddress: selectedFactory?.address,
-          dateFrom, dateTo, tab: selectedTab, run: run!, detailRows: rows, chips,
+          dateFrom, dateTo, tab: selectedTab, run: safeRun, detailRows: rows, chips,
         })
         htmlToPdf(buildPdfHtml(opts), baseName, { title })
       } else {
@@ -775,63 +860,84 @@ export default function FactoryTabs() {
     }
   }
 
+  const parentOfTab = useMemo(
+    () =>
+      selectedTab?.parent
+        ? (selectedFactory?.parent_tabs ?? []).find((p) => p.id === selectedTab.parent) ?? null
+        : null,
+    [selectedTab, selectedFactory],
+  )
+
+  if (parentOfTab && !parentOfTab.is_active) {
+    const msg =
+      parentOfTab.disabled_message?.trim() ||
+      'شما دسترسی مجاز به این بخش را ندارید. جهت خرید و فعال‌سازی این بخش با پشتیبانی تماس بگیرید.'
+    return (
+      <div className="card mx-auto mt-6 max-w-xl border-2 border-[#c92127]/25 p-8 text-center shadow-lg">
+        <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-[#c92127]/10 text-[#c92127]">
+          <Lock className="h-8 w-8" />
+        </div>
+        <h2 className="text-xl font-black text-[#c92127]">
+          بخش «{parentOfTab.name}» غیرفعال است
+        </h2>
+        <p className="mt-3 whitespace-pre-line text-sm font-bold leading-relaxed text-[#0f1821] dark:text-slate-200">
+          {msg}
+        </p>
+      </div>
+    )
+  }
+
   return (
     <div className="animate-fade-in space-y-5">
-      <div
-        className="relative overflow-hidden rounded-3xl p-5 sm:p-6 text-white shadow-card"
-        style={{
-          background: 'linear-gradient(135deg, #0f1821 0%, #1e293b 60%, #0f1821 100%)',
-          border: '1px solid rgba(239, 167, 63, 0.25)',
-        }}
-      >
-        <div className="pointer-events-none absolute -right-20 -top-20 h-64 w-64 rounded-full bg-[#efa73f]/15 blur-3xl" />
-        <div className="pointer-events-none absolute -left-20 -bottom-20 h-64 w-64 rounded-full bg-[#c92127]/15 blur-3xl" />
-
+      <div className="card relative z-20 p-5 sm:p-6">
         <div className="relative flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div className="flex gap-4">
-            <div
-              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl shadow-brand-glow text-[#0f1821]"
-              style={{ background: 'linear-gradient(135deg, #f5b452, #efa73f)' }}
-            >
-              <TabIconBadge icon={selectedTab?.icon} color={selectedTab?.color} className="h-6 w-6" />
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#c92127] text-white shadow-sm">
+              {(() => {
+                const HeaderIcon = tabIcon(selectedTab?.icon)
+                return <HeaderIcon className="h-6 w-6 text-white" />
+              })()}
             </div>
             <div>
-              <h1 className="flex items-center gap-2 text-lg font-black tracking-tight text-white sm:text-xl">
-                {selectedTab?.name ?? 'تب کارخانه'}{' '}
-                <span className="hidden rounded-full bg-white/10 px-2.5 py-0.5 text-xs font-bold text-[#efa73f] sm:inline-flex ring-1 ring-[#efa73f]/30">
+              <h1 className="flex flex-wrap items-center gap-2 text-lg font-black tracking-tight text-[#0f1821] dark:text-white sm:text-xl">
+                <span>{selectedTab?.name ?? 'تب کارخانه'}</span>
+                <span className="chip !text-xs font-extrabold">
                   {selectedFactory?.name ?? '—'}
                 </span>
               </h1>
-              <div className="mt-2.5 flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-0.5 text-xs font-bold text-white ring-1 ring-white/15">
-                  <Activity className="h-3 w-3 text-[#efa73f]" />
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <span className="chip">
+                  <Activity className="h-3.5 w-3.5 text-[#c92127]" />
                   {formatNumber(totalRecordsCount)} رکورد ({formatNumber(totalCount)} روز)
                 </span>
                 {selectedTab && (
-                  <span className="rounded-full bg-white/10 border border-white/10 px-2.5 py-0.5 font-mono text-[11px] text-slate-300">
+                  <span className="chip font-mono !text-[11px]">
                     {selectedTab.key}
                   </span>
                 )}
-                <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-0.5 text-xs font-bold text-white ring-1 ring-white/15">
+                <span className="chip">
                   {isDaily ? 'ثبت روزانه' : 'ثبت بازه‌ای'}
                 </span>
               </div>
             </div>
           </div>
-          <div className="flex shrink-0 items-center gap-2 self-start">
+          <div className="flex shrink-0 flex-wrap items-center gap-2 self-start">
             <div className="relative">
               <button
-                className="inline-flex items-center gap-2 rounded-xl bg-white/10 px-4 py-2 text-xs font-bold text-white ring-1 ring-white/20 backdrop-blur hover:bg-white/20 transition disabled:opacity-50"
+                className="btn-outline !h-9 !px-3.5 !text-xs font-extrabold"
                 onClick={() => setShowExportMenu(v => !v)}
                 disabled={!canExport || exporting !== null || loading}
               >
-                {exporting ? <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" /> : <Download className="h-4 w-4" />} خروجی <span className="hidden opacity-75 sm:inline">({totalRecordsCount})</span> <ChevronDown className={`h-3.5 w-3.5 opacity-70 transition ${showExportMenu ? 'rotate-180' : ''}`} />
+                {exporting ? <span className="h-4 w-4 animate-spin rounded-full border-2 border-[#0f1821] border-t-transparent dark:border-white" /> : <Download className="h-4 w-4" />} خروجی <span className="hidden opacity-75 sm:inline">({totalRecordsCount})</span> <ChevronDown className={`h-3.5 w-3.5 opacity-70 transition ${showExportMenu ? 'rotate-180' : ''}`} />
               </button>
               {showExportMenu && (
-                <div className="absolute left-0 z-20 mt-2 w-60 overflow-hidden rounded-2xl border border-[#e4ddd2] bg-white p-1.5 shadow-modal text-[#0f1821] dark:border-slate-700 dark:bg-slate-900 dark:text-white">
+                <div className="absolute left-0 z-50 mt-2 w-60 overflow-hidden rounded-2xl border border-[#e4ddd2] bg-white p-1.5 shadow-modal text-[#0f1821] dark:border-slate-700 dark:bg-slate-900 dark:text-white">
                   <div className="px-3 py-2 text-[11px] font-bold text-slate-400">خروجی حرفه‌ای — همین فیلتر</div>
-                  <button onClick={() => handleExport('pdf')} className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold hover:bg-slate-50 dark:hover:bg-slate-800">
-                    <FileText className="h-4 w-4 text-[#c92127]" /> PDF صنعتی
+                  <button onClick={openCustomPdfBuilder} className="flex w-full items-center gap-2.5 rounded-xl bg-[#fae8ce]/60 px-3 py-2 text-xs font-black text-[#c92127] hover:bg-[#fae8ce] dark:bg-amber-950/30 dark:text-[#efa73f]">
+                    <FileText className="h-4 w-4 text-[#c92127]" /> ساخت گزارش رسمی PDF (قابل تنظیم)
+                  </button>
+                  <button onClick={() => handleExport('pdf')} className="mt-0.5 flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold hover:bg-slate-50 dark:hover:bg-slate-800">
+                    <FileText className="h-4 w-4 text-[#c92127]" /> PDF سریع
                   </button>
                   <button onClick={() => handleExport('xlsx')} className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold hover:bg-slate-50 dark:hover:bg-slate-800">
                     <FileSpreadsheet className="h-4 w-4 text-emerald-600" /> Excel (XLSX)
@@ -851,7 +957,7 @@ export default function FactoryTabs() {
                   </button>
                 </div>
               )}
-              {showExportMenu && <button className="fixed inset-0 z-10" aria-hidden onClick={() => setShowExportMenu(false)} tabIndex={-1} />}
+              {showExportMenu && <button className="fixed inset-0 z-40" aria-hidden onClick={() => setShowExportMenu(false)} tabIndex={-1} />}
             </div>
             {tab === 'records' && (canBulk || canManage) && selectedTab && (
               <button
@@ -871,53 +977,45 @@ export default function FactoryTabs() {
         </div>
       </div>
 
-      <div className="flex gap-1.5 rounded-2xl bg-[#ede7de]/70 p-1.5 dark:bg-slate-800">
+      <div className="tab-pill-bar w-full">
         {canViewRecords && (
           <button
             onClick={() => setTab('records')}
-            className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-bold transition-all ${
-              tab === 'records'
-                ? 'bg-white text-[#0f1821] shadow-sm dark:bg-slate-700 dark:text-white'
-                : 'text-slate-600 hover:text-[#0f1821] dark:text-slate-400'
+            className={`flex-1 justify-center tab-pill ${
+              tab === 'records' ? 'tab-pill-active' : 'tab-pill-idle'
             }`}
           >
-            <ListChecks className="h-4 w-4 text-[#efa73f]" /> ثبت و مدیریت رکوردها
+            <ListChecks className="h-4 w-4" /> ثبت و مدیریت رکوردها
           </button>
         )}
         {canViewReports && (
           <button
             onClick={() => setTab('report')}
-            className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-bold transition-all ${
-              tab === 'report'
-                ? 'bg-white text-[#0f1821] shadow-sm dark:bg-slate-700 dark:text-white'
-                : 'text-slate-600 hover:text-[#0f1821] dark:text-slate-400'
+            className={`flex-1 justify-center tab-pill ${
+              tab === 'report' ? 'tab-pill-active' : 'tab-pill-idle'
             }`}
           >
-            <BarChart3 className="h-4 w-4 text-[#efa73f]" /> گزارش و نمودار تحلیلی
+            <BarChart3 className="h-4 w-4" /> گزارش و نمودار تحلیلی
           </button>
         )}
         {canDesignWidgets && (
           <button
             onClick={() => setTab('widgets')}
-            className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-bold transition-all ${
-              tab === 'widgets'
-                ? 'bg-white text-[#0f1821] shadow-sm dark:bg-slate-700 dark:text-white'
-                : 'text-slate-600 hover:text-[#0f1821] dark:text-slate-400'
+            className={`flex-1 justify-center tab-pill ${
+              tab === 'widgets' ? 'tab-pill-active' : 'tab-pill-idle'
             }`}
           >
-            <LayoutDashboard className="h-4 w-4 text-[#efa73f]" /> طراحی گزارش و ویجت‌ها
+            <LayoutDashboard className="h-4 w-4" /> طراحی گزارش و ویجت‌ها
           </button>
         )}
         {canManage && (
           <button
             onClick={() => setTab('settings')}
-            className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-bold transition-all ${
-              tab === 'settings'
-                ? 'bg-white text-[#0f1821] shadow-sm dark:bg-slate-700 dark:text-white'
-                : 'text-slate-600 hover:text-[#0f1821] dark:text-slate-400'
+            className={`flex-1 justify-center tab-pill ${
+              tab === 'settings' ? 'tab-pill-active' : 'tab-pill-idle'
             }`}
           >
-            <Settings2 className="h-4 w-4 text-[#efa73f]" /> تنظیمات تب و فرمول‌ها
+            <Settings2 className="h-4 w-4" /> تنظیمات تب و فرمول‌ها
           </button>
         )}
       </div>
@@ -1777,6 +1875,26 @@ export default function FactoryTabs() {
           tab={selectedTab}
           schema={tabSchema}
           onSuccess={load}
+        />
+      )}
+
+      {selectedTab && selectedFactory && (
+        <PdfReportExportModal
+          open={pdfBuilderOpen}
+          onClose={() => setPdfBuilderOpen(false)}
+          factoryId={selectedFactory.id}
+          factoryName={selectedFactory.name}
+          tab={selectedTab}
+          initialDateFrom={filters.date_from || ''}
+          initialDateTo={filters.date_to || ''}
+          rawColumns={pdfPrepared.columns}
+          rawRows={pdfPrepared.rows}
+          totalRecordsCount={pdfPrepared.totalCount}
+          initialReports={reports}
+          initialReportId={reportId}
+          initialRun={runData}
+          filterLine={filters.line}
+          filterContractor={filters.contractor}
         />
       )}
 

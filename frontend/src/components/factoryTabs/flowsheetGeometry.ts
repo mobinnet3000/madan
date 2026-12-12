@@ -213,7 +213,7 @@ export function buildFlowsheetSvg(data: {
       return `<g>
         <rect x="${z.x}" y="${z.y}" width="${z.width}" height="${z.height}" rx="14" fill="${col}" fill-opacity="0.06" stroke="${col}" stroke-opacity="0.45" stroke-width="1.5" stroke-dasharray="6 4"/>
         <rect x="${z.x + 12}" y="${z.y - 11}" width="${Math.min(z.width - 24, Math.max(96, z.label.length * 8 + 20))}" height="22" rx="8" fill="#ffffff" stroke="${col}" stroke-opacity="0.45" stroke-width="1"/>
-        <text x="${z.x + 22}" y="${z.y + 4}" font-family="Vazirmatn, Tahoma, sans-serif" font-size="11" font-weight="700" fill="${col}">${escSvg(z.label)}</text>
+        <text x="${z.x + 22}" y="${z.y + 4}" font-family="YekanBakhFaNum, IRANYekan, Tahoma, sans-serif" font-size="11" font-weight="700" fill="${col}">${escSvg(z.label)}</text>
       </g>`
     })
     .join('')
@@ -230,7 +230,7 @@ export function buildFlowsheetSvg(data: {
       const lbl = e.label
         ? `<g transform="translate(${lx}, ${ly})">
              <rect x="-46" y="-10" width="92" height="20" rx="6" fill="#ffffff" stroke="${col}" stroke-opacity="0.35" stroke-width="1"/>
-             <text x="0" y="4" text-anchor="middle" font-family="Vazirmatn, Tahoma, sans-serif" font-size="10" font-weight="600" fill="#334155">${escSvg(e.label)}</text>
+             <text x="0" y="4" text-anchor="middle" font-family="YekanBakhFaNum, IRANYekan, Tahoma, sans-serif" font-size="10" font-weight="600" fill="#334155">${escSvg(e.label)}</text>
            </g>`
         : ''
       return `<g><path d="${d}" fill="none" stroke="${col}" stroke-width="2" ${dash} marker-end="url(#fs-arrow-${idx})" />${lbl}</g>`
@@ -260,18 +260,18 @@ export function buildFlowsheetSvg(data: {
                        <rect x="${lo.boxX + 10}" y="${ry + 18}" width="${Math.max(0, Math.min(100, it.value)) * ((lo.boxW - 20) / 100)}" height="3" rx="1.5" fill="${c}"/>`
                     : ''
                 return `<g>
-                  <text x="${lo.boxX + lo.boxW - 10}" y="${ry + 14}" text-anchor="end" font-family="Vazirmatn, Tahoma, sans-serif" font-size="10" fill="#475569">${escSvg(it.label)}</text>
-                  <text x="${lo.boxX + 10}" y="${ry + 14}" text-anchor="start" font-family="Vazirmatn, Tahoma, sans-serif" font-size="10.5" font-weight="700" fill="${c}">${escSvg(valTxt)}</text>
+                  <text x="${lo.boxX + lo.boxW - 10}" y="${ry + 14}" text-anchor="end" font-family="YekanBakhFaNum, IRANYekan, Tahoma, sans-serif" font-size="10" fill="#475569">${escSvg(it.label)}</text>
+                  <text x="${lo.boxX + 10}" y="${ry + 14}" text-anchor="start" font-family="YekanBakhFaNum, IRANYekan, Tahoma, sans-serif" font-size="10.5" font-weight="700" fill="${c}">${escSvg(valTxt)}</text>
                   ${pctBar}
                 </g>`
               })
               .join('')
-          : `<text x="${lo.boxX + lo.boxW / 2}" y="${lo.boxY + 22}" text-anchor="middle" font-family="Vazirmatn, Tahoma, sans-serif" font-size="10" fill="#94a3b8">بدون آیتم آماری</text>`
+          : `<text x="${lo.boxX + lo.boxW / 2}" y="${lo.boxY + 22}" text-anchor="middle" font-family="YekanBakhFaNum, IRANYekan, Tahoma, sans-serif" font-size="10" fill="#94a3b8">بدون آیتم آماری</text>`
 
         const titleSvg = hasTitle
           ? `<rect x="${lo.boxX}" y="${lo.boxY}" width="${lo.boxW}" height="${CALLOUT_HEADER_H}" rx="10" fill="#f8fafc"/>
              <line x1="${lo.boxX}" y1="${lo.boxY + CALLOUT_HEADER_H}" x2="${lo.boxX + lo.boxW}" y2="${lo.boxY + CALLOUT_HEADER_H}" stroke="#e2e8f0" stroke-width="1"/>
-             <text x="${lo.boxX + lo.boxW - 10}" y="${lo.boxY + 17}" text-anchor="end" font-family="Vazirmatn, Tahoma, sans-serif" font-size="10.5" font-weight="700" fill="#0f172a">${escSvg(n.callout.title)}</text>`
+             <text x="${lo.boxX + lo.boxW - 10}" y="${lo.boxY + 17}" text-anchor="end" font-family="YekanBakhFaNum, IRANYekan, Tahoma, sans-serif" font-size="10.5" font-weight="700" fill="#0f172a">${escSvg(n.callout.title)}</text>`
           : ''
 
         calloutSvg = `<g>
@@ -289,13 +289,13 @@ export function buildFlowsheetSvg(data: {
         <rect x="${n.x}" y="${n.y}" width="${NODE_W}" height="${NODE_H}" rx="14" fill="#ffffff" stroke="${accent}" stroke-width="1.8"/>
         <rect x="${n.x}" y="${n.y}" width="${NODE_W}" height="5" rx="3" fill="${accent}"/>
         ${iconPlaced}
-        <text x="${n.x + NODE_W / 2}" y="${n.y + 62}" text-anchor="middle" font-family="Vazirmatn, Tahoma, sans-serif" font-size="11.5" font-weight="700" fill="#0f172a">${escSvg(labelShort)}</text>
+        <text x="${n.x + NODE_W / 2}" y="${n.y + 62}" text-anchor="middle" font-family="YekanBakhFaNum, IRANYekan, Tahoma, sans-serif" font-size="11.5" font-weight="700" fill="#0f172a">${escSvg(labelShort)}</text>
         ${n.code ? `<text x="${n.x + NODE_W / 2}" y="${n.y + 77}" text-anchor="middle" font-family="monospace" font-size="9.5" fill="#64748b">${escSvg(n.code)}</text>` : ''}
       </g>`
     })
     .join('')
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" style="background:#ffffff;font-family:Vazirmatn,Tahoma,sans-serif">
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" style="background:#ffffff;font-family:YekanBakhFaNum,IRANYekan,Tahoma,sans-serif">
     <defs>${markerDefs}</defs>
     ${zonesSvg}
     ${edgesSvg}

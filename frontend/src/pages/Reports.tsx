@@ -1,10 +1,13 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { motion } from 'framer-motion'
-import { FileSpreadsheet, FileText, FileJson, Globe, Building2, Search, ArrowUpDown, X, Download, Clock, Activity as ActivityIcon, BarChart2, ChevronDown, History, Trash2 } from 'lucide-react'
-import { useEffect } from 'react'
+import { FileSpreadsheet, FileText, FileJson, Globe, Building2, Search, ArrowUpDown, X, Download, Clock, Activity as ActivityIcon, BarChart2, ChevronDown, History, Trash2, ArrowLeft } from 'lucide-react'
 import { useFactory } from '../store/FactoryContext'
 import { useAuth } from '../store/AuthContext'
-import type { DeviceLog } from '../types'
+import type { DeviceLog, FactoryTabReport, FactoryTabReportRun } from '../types'
+import { getFactoryTabReports, runFactoryTabReport } from '../api/factoryTabs'
+import TabReportPanel from '../components/factoryTabs/TabReportPanel'
+import { getVisibleNavigation } from '../components/layout/navConfig'
 import { ErrorBanner, EmptyState, CardSkeleton } from '../components/ui/States'
 import Pagination from '../components/ui/Pagination'
 import { formatDate, formatNumber, formatHours } from '../utils'
@@ -23,6 +26,54 @@ import { addReportHistoryEntry } from '../features/reportHistory'
 export default function Reports() {
   const { selectedFactory } = useFactory()
   const { user } = useAuth()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const parentParam = searchParams.get('parent')
+  const { visibleParentTabs, childrenByParent } = useMemo(
+    () => getVisibleNavigation(user, selectedFactory),
+    [user, selectedFactory],
+  )
+  const activeParent = useMemo(
+    () => (parentParam ? visibleParentTabs.find((p) => String(p.id) === parentParam) ?? null : null),
+    [parentParam, visibleParentTabs],
+  )
+  const parentChildren = useMemo(
+    () => (activeParent ? childrenByParent.get(activeParent.id) ?? [] : []),
+    [activeParent, childrenByParent],
+  )
+  const [parentReports, setParentReports] = useState<FactoryTabReport[]>([])
+  const [selectedParentReportId, setSelectedParentReportId] = useState<number | null>(null)
+  const [parentReportRun, setParentReportRun] = useState<FactoryTabReportRun | null>(null)
+  const [loadingParentReport, setLoadingParentReport] = useState(false)
+
+  useEffect(() => {
+    if (!selectedFactory || !activeParent || parentChildren.length === 0) {
+      setParentReports([])
+      setSelectedParentReportId(null)
+      setParentReportRun(null)
+      return
+    }
+    const childIds = new Set(parentChildren.map((c) => c.id))
+    getFactoryTabReports({ factory: selectedFactory.id })
+      .then((all) => {
+        const scoped = all.filter((r) => r.tab && childIds.has(r.tab) && r.is_active)
+        setParentReports(scoped)
+        setSelectedParentReportId(scoped[0]?.id ?? null)
+      })
+      .catch(() => setParentReports([]))
+  }, [selectedFactory, activeParent, parentChildren])
+
+  useEffect(() => {
+    if (!selectedParentReportId) {
+      setParentReportRun(null)
+      return
+    }
+    setLoadingParentReport(true)
+    runFactoryTabReport(selectedParentReportId, {})
+      .then(setParentReportRun)
+      .catch(() => setParentReportRun(null))
+      .finally(() => setLoadingParentReport(false))
+  }, [selectedParentReportId])
+
   const isAdmin = user?.role === 'admin' || user?.is_superuser
   const factoryName = selectedFactory?.name ?? ''
   const factoryAddr = selectedFactory?.address ?? ''
@@ -89,41 +140,109 @@ export default function Reports() {
     } finally { setExporting(null) }
   }
 
-  if (!isAdmin) return <EmptyState icon={<ActivityIcon className="h-10 w-10" />} title="دسترسی غیرمجاز" description="فقط ادمین‌ها می‌توانند گزارش‌ها را مشاهده کنند." />
+  if (!isAdmin && !activeParent) return <EmptyState icon={<ActivityIcon className="h-10 w-10" />} title="دسترسی غیرمجاز" description="فقط ادمین‌ها می‌توانند گزارش‌ها را مشاهده کنند." />
 
   return (
     <div className="animate-fade-in space-y-5">
-      <div
-        className="relative overflow-hidden rounded-3xl p-5 sm:p-6 text-white shadow-card"
-        style={{
-          background: 'linear-gradient(135deg, #0f1821 0%, #1e293b 60%, #0f1821 100%)',
-          border: '1px solid rgba(239, 167, 63, 0.25)',
-        }}
-      >
-        <div className="pointer-events-none absolute -right-20 -top-20 h-64 w-64 rounded-full bg-[#efa73f]/15 blur-3xl" />
-        <div className="pointer-events-none absolute -left-20 -bottom-20 h-64 w-64 rounded-full bg-[#c92127]/15 blur-3xl" />
+      {activeParent && (
+        <div className="card-glass p-4 space-y-4 border border-[#efa73f]/40">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-black text-[#0f1821] dark:text-white">
+                گزارشات و خروجی‌های بخش «{activeParent.name}»
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                گزارش‌های طراحی‌شده در تب‌های زیرمجموعه این بخش
+              </p>
+            </div>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => {
+                  searchParams.delete('parent')
+                  setSearchParams(searchParams, { replace: true })
+                }}
+                className="btn-ghost text-xs"
+              >
+                نمایش گزارش کلی کارخانه
+              </button>
+            )}
+          </div>
 
+          {parentChildren.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              {parentChildren.map((ch) => (
+                <Link
+                  key={ch.id}
+                  to={`/factory-tabs/${ch.id}`}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#e4ddd2] bg-white px-3 py-1.5 text-xs font-bold text-[#0f1821] hover:border-[#efa73f] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                >
+                  <span>{ch.name}</span>
+                  <ArrowLeft className="h-3 w-3 opacity-60" />
+                </Link>
+              ))}
+            </div>
+          )}
+
+          {parentReports.length > 0 ? (
+            <div className="space-y-3">
+              <div className="flex flex-wrap gap-1.5">
+                {parentReports.map((pr) => {
+                  const tabObj = parentChildren.find((c) => c.id === pr.tab)
+                  return (
+                    <button
+                      key={pr.id}
+                      type="button"
+                      onClick={() => setSelectedParentReportId(pr.id)}
+                      className={`rounded-xl px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
+                        selectedParentReportId === pr.id
+                          ? 'bg-[#0f1821] text-[#efa73f]'
+                          : 'bg-white border border-[#e4ddd2] text-slate-700 hover:border-[#efa73f] dark:bg-slate-900 dark:border-slate-700 dark:text-slate-300'
+                      }`}
+                    >
+                      {tabObj ? `${tabObj.name} — ` : ''}{pr.name}
+                    </button>
+                  )
+                })}
+              </div>
+              {loadingParentReport ? (
+                <CardSkeleton />
+              ) : parentReportRun ? (
+                <TabReportPanel
+                  run={parentReportRun}
+                  tab={parentChildren.find((c) => c.id === parentReports.find((r) => r.id === selectedParentReportId)?.tab) ?? null}
+                />
+              ) : null}
+            </div>
+          ) : (
+            <div className="rounded-xl border border-dashed border-slate-300 p-4 text-center text-xs text-slate-500 dark:border-slate-700">
+              هنوز گزارشی در تب‌های زیرمجموعه «{activeParent.name}» طراحی نشده است.
+            </div>
+          )}
+        </div>
+      )}
+
+      {isAdmin && (
+      <>
+      <div className="card relative z-20 p-5 sm:p-6">
         <div className="relative flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div className="flex gap-4">
-            <div
-              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl shadow-brand-glow text-[#0f1821]"
-              style={{ background: 'linear-gradient(135deg, #f5b452, #efa73f)' }}
-            >
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#c92127] text-white shadow-sm">
               <FileSpreadsheet className="h-6 w-6" />
             </div>
             <div>
-              <h1 className="flex items-center gap-2 text-lg font-black tracking-tight text-white sm:text-xl">
-                گزارش‌ها و تحلیل خروجی کارخانه{' '}
-                <span className="hidden rounded-full bg-white/10 px-2.5 py-0.5 text-xs font-bold text-[#efa73f] sm:inline-flex ring-1 ring-[#efa73f]/30">
+              <h1 className="flex flex-wrap items-center gap-2 text-lg font-black tracking-tight text-[#0f1821] dark:text-white sm:text-xl">
+                <span>گزارش‌ها و تحلیل خروجی کارخانه</span>
+                <span className="chip !text-xs font-extrabold">
                   {factoryName || '—'}
                 </span>
               </h1>
-              <p className="mt-1 text-xs text-slate-300 max-w-xl">
+              <p className="mt-1 text-xs text-slate-600 dark:text-slate-300 max-w-xl">
                 گزارش یکپارچه توقفات و راندمان همراه با KPIها، تحلیل‌های آماری و خروجی‌های استاندارد اکسل، PDF و ورد.
               </p>
-              <div className="mt-2.5 flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-0.5 text-xs font-bold text-white ring-1 ring-white/15">
-                  <ActivityIcon className="h-3 w-3 text-[#efa73f]" />
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <span className="chip">
+                  <ActivityIcon className="h-3.5 w-3.5 text-[#c92127]" />
                   {formatNumber(report.totalCount)} رکورد در بازه انتخابی
                 </span>
               </div>
@@ -142,7 +261,7 @@ export default function Reports() {
                 <ChevronDown className={`h-3.5 w-3.5 opacity-70 transition ${showExportMenu ? 'rotate-180' : ''}`} />
               </button>
               {showExportMenu && (
-                <div className="absolute left-0 z-20 mt-2 w-64 overflow-hidden rounded-2xl border border-[#e4ddd2] bg-white p-1.5 shadow-modal text-[#0f1821] dark:border-slate-700 dark:bg-slate-900 dark:text-white">
+                <div className="absolute left-0 z-50 mt-2 w-64 overflow-hidden rounded-2xl border border-[#e4ddd2] bg-white p-1.5 shadow-modal text-[#0f1821] dark:border-slate-700 dark:bg-slate-900 dark:text-white">
                   <div className="px-3 py-2 text-[11px] font-bold text-slate-400">دانلود گزارش تحلیلی</div>
                   <button onClick={() => handleExport('pdf')} className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-bold hover:bg-slate-50 dark:hover:bg-slate-800">
                     <FileText className="h-4 w-4 text-[#c92127]" /> PDF رسمی صنعتی
@@ -158,7 +277,7 @@ export default function Reports() {
                   </button>
                 </div>
               )}
-              {showExportMenu && <button className="fixed inset-0 z-10" aria-hidden onClick={() => setShowExportMenu(false)} tabIndex={-1} />}
+              {showExportMenu && <button className="fixed inset-0 z-40" aria-hidden onClick={() => setShowExportMenu(false)} tabIndex={-1} />}
             </div>
           </div>
         </div>
@@ -246,6 +365,8 @@ export default function Reports() {
         </div>
       )}
       {!report.loading && report.sorted.length === 0 && <ReportHistoryPanel />}
+      </>
+      )}
     </div>
   )
 }

@@ -12,6 +12,7 @@ from .permissions import (
     HasPermission, role_permission_matrix, save_role_permission_matrix,
     ALL_PERMISSIONS, PERMISSIONS_CATALOG, RESTRICTED_FROM_LOW_ROLES,
     ROLE_OPERATOR, ROLE_VIEWER, all_permission_codes, permissions_catalog,
+    filter_custom_permissions_for_factory,
     require_permission, restricted_codes_for_low_roles,
 )
 from .services import log_activity, ensure_profile, get_user_factory
@@ -177,17 +178,14 @@ def user_create_view(request):
     user.is_active = bool(data.get('is_active', True))
     user.save()
 
-    custom = data.get('permissions') or {}
+    custom = filter_custom_permissions_for_factory(data.get('permissions') or {}, factory_id)
     profile, _ = UserProfile.objects.update_or_create(
         user=user,
         defaults={
             'role': role,
             'factory_id': factory_id,
             'phone': (data.get('phone') or '')[:20],
-            'permissions': {
-                'granted': list(custom.get('granted', [])),
-                'denied': list(custom.get('denied', [])),
-            },
+            'permissions': custom,
         },
     )
     log_activity(request.user, 'create', 'کاربر', username, request, f'ایجاد کاربر با نقش {profile.get_role_display()}')
@@ -238,11 +236,9 @@ def user_update_view(request, uid):
     if 'phone' in data:
         target.phone = (data.get('phone') or '')[:20]
     if data.get('permissions') is not None:
-        custom = data.get('permissions')
-        target.permissions = {
-            'granted': list(custom.get('granted', [])),
-            'denied': list(custom.get('denied', [])),
-        }
+        target.permissions = filter_custom_permissions_for_factory(data.get('permissions'), target.factory_id)
+    elif factory_id is not None:
+        target.permissions = filter_custom_permissions_for_factory(target.permissions, target.factory_id)
     target.save()
 
     log_activity(request.user, 'update', 'کاربر', target.user.username, request, 'به‌روزرسانی پروفایل/دسترسی‌ها')
@@ -277,9 +273,10 @@ def user_delete_view(request, uid):
 def roles_view(request):
     matrix = role_permission_matrix()
     restricted_list = sorted(restricted_codes_for_low_roles())
+    scope = _manager_scope(request.user)
     return Response({
         'roles': [{'value': v, 'label': l} for v, l in UserProfile.role.field.choices],
-        'permissions': permissions_catalog(),
+        'permissions': permissions_catalog(factory_id=scope),
         'matrix': matrix,
         'restricted_by_role': {
             ROLE_OPERATOR: restricted_list,

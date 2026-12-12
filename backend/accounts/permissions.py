@@ -56,6 +56,7 @@ ALL_PERMISSIONS = [
     "users.manage",
     "roles.view",
     "roles.manage",
+    "management.menu",
     "settings.view",
     "settings.manage",
 ]
@@ -146,6 +147,7 @@ PERMISSIONS_CATALOG = [
     },
     {"code": "roles.view", "label": "مشاهده نقش‌ها و دسترسی‌ها", "group": "مدیریت"},
     {"code": "roles.manage", "label": "تعریف دسترسی‌های نقش‌ها", "group": "مدیریت"},
+    {"code": "management.menu", "label": "مشاهده منوی «مدیریت» در نوار بالای سایت", "group": "مدیریت"},
     {"code": "settings.view", "label": "مشاهده تنظیمات کارخانه، خط و علل خرابی", "group": "تنظیمات"},
     {"code": "settings.manage", "label": "مدیریت تنظیمات کارخانه، خط و علل خرابی", "group": "تنظیمات"},
 ]
@@ -169,14 +171,40 @@ def _is_restricted_perm(code):
     return bool(parsed and parsed[1] in RESTRICTED_TAB_ACTIONS)
 
 
-def _active_factory_tabs():
+def _active_factory_tabs(factory_id=None):
     from machines.models import FactoryTab
 
-    return list(
-        FactoryTab.objects.select_related("factory")
+    qs = (
+        FactoryTab.objects.select_related("factory", "parent")
         .filter(is_active=True)
         .order_by("factory_id", "order", "id")
     )
+    if factory_id is not None:
+        qs = qs.filter(factory_id=factory_id)
+    return list(qs)
+
+
+def filter_custom_permissions_for_factory(custom, factory_id):
+    """حذف دسترسی‌های تب‌های متعلق به کارخانه‌های دیگر هنگام ذخیره پروفایل کاربر."""
+    if not isinstance(custom, dict):
+        return {"granted": [], "denied": []}
+    allowed_tab_ids = None
+    if factory_id is not None:
+        allowed_tab_ids = {t.id for t in _active_factory_tabs(factory_id=factory_id)}
+
+    def _clean(codes):
+        out = []
+        for c in codes or []:
+            parsed = parse_tab_permission_code(c)
+            if parsed is not None and allowed_tab_ids is not None and parsed[0] not in allowed_tab_ids:
+                continue
+            out.append(c)
+        return out
+
+    return {
+        "granted": _clean(custom.get("granted", [])),
+        "denied": _clean(custom.get("denied", [])),
+    }
 
 
 def all_permission_codes():
@@ -195,12 +223,13 @@ def restricted_codes_for_low_roles():
     return restricted
 
 
-def permissions_catalog():
+def permissions_catalog(factory_id=None):
     """کاتالوگ کامل دسترسی‌ها شامل بخش اختصاصی هر تب کارخانه."""
     items = list(PERMISSIONS_CATALOG)
-    for t in _active_factory_tabs():
+    for t in _active_factory_tabs(factory_id=factory_id):
         grp = f"تب: {t.name}"
         fac_name = t.factory.name if t.factory_id else ""
+        parent_name = t.parent.name if t.parent_id else ""
         for act, act_label in TAB_PERMISSION_ACTIONS:
             items.append({
                 "code": tab_permission_code(t.id, act),
@@ -208,6 +237,7 @@ def permissions_catalog():
                 "group": grp,
                 "tab_id": t.id,
                 "tab_name": t.name,
+                "parent_name": parent_name,
                 "factory_id": t.factory_id,
                 "factory_name": fac_name,
             })
@@ -375,10 +405,9 @@ def save_role_permission_matrix(role, enabled_list):
 
 
 def user_permissions(user):
-    """مجموعه دسترسی‌های مؤثر یک کاربر (شامل اولویت‌دهی دقیق هر تب)."""
-    tabs = _active_factory_tabs()
-    tab_ids = [t.id for t in tabs]
+    """مجموعه دسترسی‌های مؤثر یک کاربر (شامل اولویت‌دهی دقیق هر تب و محدود به کارخانه کاربر)."""
     if user.is_superuser:
+        tab_ids = [t.id for t in _active_factory_tabs()]
         return set(ALL_PERMISSIONS) | {
             tab_permission_code(tid, act)
             for tid in tab_ids
@@ -388,11 +417,15 @@ def user_permissions(user):
     if profile is None:
         return set()
     if profile.role == ROLE_ADMIN:
+        tab_ids = [t.id for t in _active_factory_tabs()]
         return set(ALL_PERMISSIONS) | {
             tab_permission_code(tid, act)
             for tid in tab_ids
             for act, _ in TAB_PERMISSION_ACTIONS
         }
+
+    tabs = _active_factory_tabs(factory_id=profile.factory_id) if profile.factory_id else []
+    tab_ids = [t.id for t in tabs]
 
     from .models import RolePermissionConfig
 

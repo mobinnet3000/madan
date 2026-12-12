@@ -67,6 +67,7 @@ export default function UsersPage() {
   const [restrictedByRole, setRestrictedByRole] = useState<Partial<Record<Role, string[]>>>({})
   const [activeRole, setActiveRole] = useState<Role>('manager')
   const [draft, setDraft] = useState<Record<string, boolean>>({})
+  const [rolesFactoryFilter, setRolesFactoryFilter] = useState<string>('')
 
   const loadUsers = useCallback(() => {
     setLoading(true)
@@ -131,9 +132,18 @@ export default function UsersPage() {
   }
 
   const buildPermissions = () => {
+    const allowedTabCodes = new Set<string>()
+    if (form?.factory) {
+      permsCatalog.forEach((p) => {
+        if (p.tab_id != null && String(p.factory_id ?? '') === String(form.factory)) {
+          allowedTabCodes.add(p.code)
+        }
+      })
+    }
     const granted: string[] = []
     const denied: string[] = []
     Object.entries(form?.custom || {}).forEach(([code, state]) => {
+      if (code.startsWith('tab.') && form?.factory && !allowedTabCodes.has(code)) return
       if (state === 'granted') granted.push(code)
       if (state === 'denied') denied.push(code)
     })
@@ -232,12 +242,12 @@ export default function UsersPage() {
           <h1 className="text-xl font-extrabold text-ink-900 dark:text-slate-100">مدیریت کاربران و دسترسی‌ها</h1>
           <p className="text-sm text-ink-500">تعریف کاربران، نقش‌ها و سطح دسترسی هر نقش</p>
         </div>
-        <div className="flex gap-1 rounded-xl bg-ink-100/60 p-1 dark:bg-slate-800">
-          <button onClick={() => setTab('users')} className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-semibold transition ${tab === 'users' ? 'bg-white text-brand-600 shadow dark:bg-slate-700 dark:text-brand-400' : 'text-ink-500'}`}>
+        <div className="tab-pill-bar">
+          <button onClick={() => setTab('users')} className={`tab-pill ${tab === 'users' ? 'tab-pill-active' : 'tab-pill-idle'}`}>
             <Users className="h-4 w-4" /> کاربران
           </button>
           {canRoles && (
-            <button onClick={() => setTab('roles')} className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-semibold transition ${tab === 'roles' ? 'bg-white text-brand-600 shadow dark:bg-slate-700 dark:text-brand-400' : 'text-ink-500'}`}>
+            <button onClick={() => setTab('roles')} className={`tab-pill ${tab === 'roles' ? 'tab-pill-active' : 'tab-pill-idle'}`}>
               <ShieldCheck className="h-4 w-4" /> نقش‌ها و دسترسی‌ها
             </button>
           )}
@@ -416,9 +426,23 @@ export default function UsersPage() {
                         برای هر تب می‌توانید مشاهده، ثبت، ویرایش، حذف، تنظیمات نمایش، تنظیمات تب و طراحی ویجت‌ها را مستقل از سایر تب‌ها کنترل کنید.
                       </p>
                     </div>
+                    {isFullAdmin && factories.length > 0 && (
+                      <select
+                        className="input !h-8 !w-48 !py-0 text-xs"
+                        value={rolesFactoryFilter}
+                        onChange={(e) => setRolesFactoryFilter(e.target.value)}
+                      >
+                        <option value="">همه کارخانه‌ها</option>
+                        {factories.map((f) => (
+                          <option key={f.id} value={f.id}>{f.name}</option>
+                        ))}
+                      </select>
+                    )}
                   </div>
                   <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-                    {tabGroups.map((perms) => {
+                    {tabGroups
+                      .filter((ps) => !rolesFactoryFilter || String(ps[0].factory_id ?? '') === rolesFactoryFilter)
+                      .map((perms) => {
                       const first = perms[0]
                       const isLockedAdmin = activeRole === 'admin'
                       return (
@@ -428,9 +452,9 @@ export default function UsersPage() {
                               <div className="truncate text-xs font-extrabold text-ink-800 dark:text-slate-100">
                                 {first.tab_name}
                               </div>
-                              {first.factory_name && (
+                              {(first.factory_name || first.parent_name) && (
                                 <div className="text-[10px] font-medium text-ink-400 dark:text-slate-400">
-                                  {first.factory_name}
+                                  {[first.factory_name, first.parent_name].filter(Boolean).join(' · ')}
                                 </div>
                               )}
                             </div>
@@ -534,16 +558,57 @@ export default function UsersPage() {
               <label htmlFor="uactive" className="text-sm text-ink-700 dark:text-slate-300">حساب فعال باشد</label>
             </div>
 
-            {canRoles && permsCatalog.length > 0 && (
+            {canRoles && permsCatalog.length > 0 && (() => {
+              const userTabGroups = form.factory
+                ? tabGroups.filter((ps) => String(ps[0].factory_id ?? '') === String(form.factory))
+                : []
+              return (
               <div className="sm:col-span-2 space-y-3 rounded-xl border border-ink-100 p-3 dark:border-slate-700">
-                <div className="flex items-center gap-2 text-xs font-bold text-ink-600 dark:text-slate-300">
-                  <KeyRound className="h-3.5 w-3.5 text-brand-500" /> دسترسی‌های سفارشی (فوق بر نقش — عمومی و تفکیکی تب‌ها)
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-bold text-ink-600 dark:text-slate-300">
+                    <KeyRound className="h-3.5 w-3.5 text-brand-500" /> دسترسی‌های سفارشی (فوق بر نقش — عمومی و تب‌های همین کارخانه)
+                  </div>
+                  {!form.factory && form.role !== 'admin' && (
+                    <span className="text-[11px] font-bold text-amber-600 dark:text-amber-400">
+                      برای تعیین دسترسی تب‌ها، ابتدا کارخانه کاربر را انتخاب کنید.
+                    </span>
+                  )}
                 </div>
                 <div className="max-h-72 space-y-3 overflow-y-auto pl-1">
-                  {[...generalGroups.map(([g, ps]) => ({ key: g, title: g, perms: ps })), ...tabGroups.map((ps) => ({ key: `tab-${ps[0].tab_id}`, title: `${ps[0].group}${ps[0].factory_name ? ` (${ps[0].factory_name})` : ''}`, perms: ps }))].map((grp) => (
+                  {[...generalGroups.map(([g, ps]) => ({ key: g, title: g, perms: ps })), ...userTabGroups.map((ps) => ({ key: `tab-${ps[0].tab_id}`, title: `${ps[0].group}${ps[0].parent_name ? ` [${ps[0].parent_name}]` : ''}${ps[0].factory_name ? ` (${ps[0].factory_name})` : ''}`, perms: ps }))].map((grp) => (
                     <div key={grp.key} className="rounded-lg border border-ink-100/80 bg-ink-50/30 p-2 dark:border-slate-700/70 dark:bg-slate-800/30">
-                      <div className="mb-1.5 text-[11px] font-extrabold text-brand-700 dark:text-brand-300">
-                        {grp.title}
+                      <div className="mb-1.5 flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-extrabold text-brand-700 dark:text-brand-300">
+                          {grp.title}
+                        </span>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = { ...form.custom }
+                              grp.perms.forEach((p) => {
+                                if (!(restrictedByRole[form.role] || []).includes(p.code)) next[p.code] = 'granted'
+                              })
+                              setForm({ ...form, custom: next })
+                            }}
+                            className="rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 hover:bg-emerald-100 cursor-pointer"
+                          >
+                            همه مجاز
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = { ...form.custom }
+                              grp.perms.forEach((p) => {
+                                if (!(restrictedByRole[form.role] || []).includes(p.code)) next[p.code] = 'denied'
+                              })
+                              setForm({ ...form, custom: next })
+                            }}
+                            className="rounded border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[10px] font-bold text-rose-700 hover:bg-rose-100 cursor-pointer"
+                          >
+                            همه ممنوع
+                          </button>
+                        </div>
                       </div>
                       <div className="grid grid-cols-1 gap-x-4 gap-y-1.5 sm:grid-cols-2 lg:grid-cols-3">
                         {grp.perms.map((p) => {
@@ -569,7 +634,8 @@ export default function UsersPage() {
                   ))}
                 </div>
               </div>
-            )}
+              )
+            })()}
           </div>
         )}
       </Modal>

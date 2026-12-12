@@ -3,6 +3,9 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from .models import (
     Contractor,
     Factory,
+    FactoryDashboardItem,
+    PdfReportTemplate,
+    ParentTab,
     FactoryTab,
     FactoryTabInput,
     FactoryTabOutput,
@@ -170,11 +173,12 @@ class FactoryFullDetailSerializer(serializers.ModelSerializer):
     lines = serializers.SerializerMethodField()
     failure_reasons = serializers.SerializerMethodField()
     contractors = ContractorSerializer(many=True, read_only=True)
+    parent_tabs = serializers.SerializerMethodField()
     report_tabs = serializers.SerializerMethodField()
 
     class Meta:
         model = Factory
-        fields = ["id", "name", "address", "shifts", "lines", "failure_reasons", "contractors", "report_tabs"]
+        fields = ["id", "name", "address", "shifts", "lines", "failure_reasons", "contractors", "parent_tabs", "report_tabs"]
 
     def get_shifts(self, obj):
         cached = []
@@ -194,7 +198,15 @@ class FactoryFullDetailSerializer(serializers.ModelSerializer):
         return out
 
     def get_failure_reasons(self, obj):
-        return FailureReasonSerializer(FailureReason.objects.all(), many=True).data
+        cached = self.context.get("_failure_reasons_data")
+        if cached is None:
+            cached = FailureReasonSerializer(FailureReason.objects.all(), many=True).data
+            self.context["_failure_reasons_data"] = cached
+        return cached
+
+    def get_parent_tabs(self, obj):
+        tabs = list(getattr(obj, "parent_tabs").all())
+        return ParentTabBriefSerializer(tabs, many=True).data
 
     def get_report_tabs(self, obj):
         tabs = [t for t in getattr(obj, "report_tabs").all() if t.is_active]
@@ -410,14 +422,33 @@ class FactoryTabOutputSerializer(serializers.ModelSerializer):
         return _normalize_output_conditions(value)
 
 
+class ParentTabBriefSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ParentTab
+        fields = [
+            "id", "key", "name", "description", "icon", "color", "order", "is_active", "disabled_message",
+        ]
+
+
+class ParentTabSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ParentTab
+        fields = [
+            "id", "factory", "key", "name", "description", "icon", "color",
+            "order", "is_active", "disabled_message", "created_at", "updated_at",
+        ]
+        read_only_fields = ["created_at", "updated_at"]
+
+
 class FactoryTabSerializer(serializers.ModelSerializer):
     inputs = FactoryTabInputSerializer(many=True, read_only=True)
     outputs = FactoryTabOutputSerializer(many=True, read_only=True)
+    parent_name = serializers.CharField(source="parent.name", read_only=True, default=None)
 
     class Meta:
         model = FactoryTab
         fields = [
-            "id", "factory", "key", "name", "description", "record_type",
+            "id", "factory", "parent", "parent_name", "key", "name", "description", "record_type",
             "icon", "color", "line_mode", "contractor_mode", "hour_mode",
             "require_line", "contractor_required", "order", "is_active",
             "inputs", "outputs", "created_at", "updated_at",
@@ -443,7 +474,7 @@ class FactoryTabSerializer(serializers.ModelSerializer):
         return instance
 
     def update(self, instance, validated_data):
-        for f in ("key", "name", "description", "record_type", "icon", "color",
+        for f in ("parent", "key", "name", "description", "record_type", "icon", "color",
                   "line_mode", "contractor_mode", "hour_mode",
                   "require_line", "contractor_required", "order", "is_active"):
             if f in validated_data:
@@ -569,11 +600,12 @@ def _sync_tab_outputs(instance, items):
 class FactoryTabBriefSerializer(serializers.ModelSerializer):
     inputs = FactoryTabInputSerializer(many=True, read_only=True)
     outputs = FactoryTabOutputSerializer(many=True, read_only=True)
+    parent_name = serializers.CharField(source="parent.name", read_only=True, default=None)
 
     class Meta:
         model = FactoryTab
         fields = [
-            "id", "key", "name", "description", "icon", "color",
+            "id", "parent", "parent_name", "key", "name", "description", "icon", "color",
             "record_type", "line_mode", "contractor_mode", "hour_mode",
             "require_line", "contractor_required", "order",
             "is_active", "inputs", "outputs",
@@ -794,3 +826,78 @@ class FactoryTabReportSerializer(serializers.ModelSerializer):
             except ValueError as e:
                 raise serializers.ValidationError({"metrics": str(e)})
         return attrs
+
+
+class FactoryDashboardItemSerializer(serializers.ModelSerializer):
+    report_name = serializers.CharField(source="report.name", read_only=True)
+    report_scope = serializers.CharField(source="report.scope", read_only=True)
+    tab_id = serializers.IntegerField(source="report.tab_id", read_only=True, default=None)
+    tab_name = serializers.CharField(source="report.tab.name", read_only=True, default=None)
+    parent_tab_name = serializers.CharField(source="report.tab.parent.name", read_only=True, default=None)
+    widget_title = serializers.CharField(source="widget.title", read_only=True, default=None)
+    widget_type = serializers.CharField(source="widget.widget_type", read_only=True, default=None)
+
+    class Meta:
+        model = FactoryDashboardItem
+        fields = [
+            "id", "factory", "title", "report", "report_name", "report_scope",
+            "tab_id", "tab_name", "parent_tab_name",
+            "widget", "widget_title", "widget_type",
+            "date_range_mode", "date_from", "date_to",
+            "col_span", "target_roles", "target_users",
+            "order", "is_active", "created_at", "updated_at",
+        ]
+        read_only_fields = ["created_at", "updated_at"]
+
+    def validate(self, attrs):
+        factory = attrs.get("factory") or (self.instance.factory if self.instance else None)
+        report = attrs.get("report") or (self.instance.report if self.instance else None)
+        widget = attrs.get("widget") if "widget" in attrs else (self.instance.widget if self.instance else None)
+
+        if report is not None:
+            rep_fac_id = report.factory_id or (report.tab.factory_id if report.tab_id else None)
+            if factory is not None and rep_fac_id and rep_fac_id != factory.id:
+                raise serializers.ValidationError({"report": "گزارش انتخابی متعلق به این کارخانه نیست."})
+            if widget is not None and widget.report_id != report.id:
+                raise serializers.ValidationError({"widget": "ویجت انتخابی متعلق به این گزارش نیست."})
+        return attrs
+
+
+class PdfReportTemplateSerializer(serializers.ModelSerializer):
+    tab_name = serializers.CharField(source="tab.name", read_only=True, default=None)
+
+    class Meta:
+        model = PdfReportTemplate
+        fields = [
+            "id", "factory", "scope", "tab", "tab_name",
+            "title", "subtitle", "selected_widgets",
+            "include_raw_table", "include_charts",
+            "is_default", "is_active", "created_at", "updated_at",
+        ]
+        read_only_fields = ["created_at", "updated_at"]
+
+    def validate(self, attrs):
+        factory = attrs.get("factory") or (self.instance.factory if self.instance else None)
+        tab = attrs.get("tab") if "tab" in attrs else (self.instance.tab if self.instance else None)
+        scope = attrs.get("scope") or (self.instance.scope if self.instance else "tab")
+        if scope == "tab" and tab is not None and factory is not None and tab.factory_id != factory.id:
+            raise serializers.ValidationError({"tab": "تب انتخابی متعلق به این کارخانه نیست."})
+        if scope != "tab":
+            attrs["tab"] = None
+        return attrs
+
+    def create(self, validated_data):
+        instance = super().create(validated_data)
+        if instance.is_default:
+            PdfReportTemplate.objects.filter(
+                factory=instance.factory, scope=instance.scope, tab=instance.tab
+            ).exclude(pk=instance.pk).update(is_default=False)
+        return instance
+
+    def update(self, instance, validated_data):
+        instance = super().update(instance, validated_data)
+        if instance.is_default:
+            PdfReportTemplate.objects.filter(
+                factory=instance.factory, scope=instance.scope, tab=instance.tab
+            ).exclude(pk=instance.pk).update(is_default=False)
+        return instance

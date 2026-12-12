@@ -4,8 +4,6 @@ type Listener = (state: { active: number; visible: boolean }) => void
 let pending = 0
 let visible = false
 let showTimer: ReturnType<typeof setTimeout> | null = null
-let hideTimer: ReturnType<typeof setTimeout> | null = null
-let shownAt = 0
 const listeners = new Set<Listener>()
 
 function emit() {
@@ -15,19 +13,15 @@ function emit() {
 
 export function beginDbRequest() {
   pending += 1
-  if (hideTimer) {
-    clearTimeout(hideTimer)
-    hideTimer = null
-  }
   if (!visible && !showTimer) {
+    // نمایش فقط برای درخواست‌های واقعیِ طولانی‌تر از ۳۲۰ms بدون قفل کردن صفحه
     showTimer = setTimeout(() => {
       showTimer = null
       if (pending > 0) {
         visible = true
-        shownAt = Date.now()
         emit()
       }
-    }, 150)
+    }, 320)
   } else {
     emit()
   }
@@ -40,22 +34,11 @@ export function endDbRequest() {
       clearTimeout(showTimer)
       showTimer = null
     }
-    if (visible && !hideTimer) {
-      const elapsed = Date.now() - shownAt
-      const remaining = Math.max(0, 360 - elapsed)
-      hideTimer = setTimeout(() => {
-        hideTimer = null
-        if (pending === 0) {
-          visible = false
-          emit()
-        }
-      }, remaining)
-    } else {
-      emit()
+    if (visible) {
+      visible = false
     }
-  } else {
-    emit()
   }
+  emit()
 }
 
 export function subscribeDbLoading(fn: Listener): () => void {

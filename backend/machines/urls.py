@@ -15,7 +15,10 @@ from .views import (
     ProductionLineTemplateViewSet,
     line_attributes_view,
     device_attributes_view,
+    ParentTabViewSet,
     FactoryTabViewSet,
+    FactoryDashboardItemViewSet,
+    PdfReportTemplateViewSet,
     FactoryTabRecordViewSet,
     FactoryTabReportViewSet,
     factory_tab_inputs_view,
@@ -45,7 +48,10 @@ router.register(r"production-line-attributes", ProductionLineAttributeViewSet, b
 router.register(r"device-templates", DeviceTemplateViewSet, basename="device-templates")
 router.register(r"production-line-templates", ProductionLineTemplateViewSet, basename="pl-templates")
 router.register(r"device-logs", DeviceLogViewSet, basename="device-logs")
+router.register(r"parent-tabs", ParentTabViewSet, basename="parent-tabs")
 router.register(r"factory-tabs", FactoryTabViewSet, basename="factory-tabs")
+router.register(r"dashboard-items", FactoryDashboardItemViewSet, basename="dashboard-items")
+router.register(r"pdf-templates", PdfReportTemplateViewSet, basename="pdf-templates")
 router.register(r"factory-tab-records", FactoryTabRecordViewSet, basename="factory-tab-records")
 router.register(r"factory-tab-reports", FactoryTabReportViewSet, basename="factory-tab-reports")
 

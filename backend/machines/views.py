@@ -13,6 +13,9 @@ from .models import (
     Device,
     DeviceLog,
     Factory,
+    FactoryDashboardItem,
+    PdfReportTemplate,
+    ParentTab,
     FactoryTab,
     FactoryTabInput,
     FactoryTabOutput,
@@ -34,6 +37,8 @@ from .serializers import (
     DeviceSerializer,
     DeviceWriteSerializer,
     FactoryFullDetailSerializer,
+    FactoryDashboardItemSerializer,
+    PdfReportTemplateSerializer,
     FactorySerializer,
     FactoryTabInputSerializer,
     FactoryTabOutputSerializer,
@@ -41,6 +46,7 @@ from .serializers import (
     FactoryTabRecordWriteSerializer,
     FactoryTabReportSerializer,
     FactoryTabWidgetSerializer,
+    ParentTabSerializer,
     FactoryTabSerializer,
     FailureReasonSerializer,
     ProductionLineWriteSerializer,
@@ -215,6 +221,8 @@ class FactoryDetailViewSet(viewsets.ReadOnlyModelViewSet):
             "lines__template",
             "lines__devices__template",
             "lines__devices__template__available_attributes",
+            "parent_tabs",
+            "report_tabs__parent",
             "report_tabs__inputs",
             "report_tabs__outputs",
         )
@@ -620,16 +628,76 @@ def _get_scoped_tab(request, tab_id):
         raise Http404
     return tab
 
+class ParentTabViewSet(viewsets.ModelViewSet):
+    serializer_class = ParentTabSerializer
+    pagination_class = None
+    action_permissions = {
+        "create": "factory-tabs.manage",
+        "update": "factory-tabs.manage",
+        "partial_update": "factory-tabs.manage",
+        "destroy": "factory-tabs.manage",
+    }
+    permission_classes = [permissions.IsAuthenticated, HasPermission]
+
+    def get_queryset(self):
+        qs = ParentTab.objects.select_related("factory")
+        factory = get_user_factory(self.request.user)
+        if factory is not None:
+            qs = qs.filter(factory=factory)
+        factory_q = self.request.query_params.get("factory")
+        if factory_q:
+            qs = qs.filter(factory_id=factory_q)
+        active = self.request.query_params.get("active")
+        if active == "1":
+            qs = qs.filter(is_active=True)
+        elif active == "0":
+            qs = qs.filter(is_active=False)
+        return qs.order_by("factory_id", "order", "id")
+
+    def perform_create(self, serializer):
+        factory = get_user_factory(self.request.user)
+        if factory is not None:
+            serializer.save(factory=factory)
+        else:
+            serializer.save()
+        log_activity(
+            self.request.user, "create", "تب مادر",
+            f"{serializer.instance.factory.name} - {serializer.instance.name}",
+            self.request, factory=serializer.instance.factory,
+        )
+
+    def perform_update(self, serializer):
+        factory = get_user_factory(self.request.user)
+        if factory is not None:
+            serializer.save(factory=factory)
+        else:
+            serializer.save()
+        log_activity(
+            self.request.user, "update", "تب مادر",
+            f"{serializer.instance.factory.name} - {serializer.instance.name}",
+            self.request, factory=serializer.instance.factory,
+        )
+
+    def perform_destroy(self, instance):
+        log_activity(
+            self.request.user, "delete", "تب مادر",
+            f"{instance.factory.name} - {instance.name}",
+            self.request, factory=instance.factory,
+        )
+        instance.delete()
+
+
 class FactoryTabViewSet(viewsets.ModelViewSet):
     serializer_class = FactoryTabSerializer
     pagination_class = None
     action_permissions = {
         "create": "factory-tabs.manage",
+        "import_json": "factory-tabs.manage",
     }
     permission_classes = [permissions.IsAuthenticated, HasPermission]
 
     def get_queryset(self):
-        qs = FactoryTab.objects.select_related("factory").prefetch_related(
+        qs = FactoryTab.objects.select_related("factory", "parent").prefetch_related(
             "inputs", "outputs"
         )
         factory = get_user_factory(self.request.user)
@@ -663,6 +731,301 @@ class FactoryTabViewSet(viewsets.ModelViewSet):
         """متغیرهای مجاز فرمول این تب (شامل ارجاع ورودی/خروجی تب‌های دیگر)."""
         tab = self.get_object()
         return Response(formula_variables_for_tab(tab))
+
+    @action(detail=True, methods=["get"], url_path="export-json")
+    def export_json(self, request, pk=None):
+        """خروجی ساختار کامل تب (فیلدها، فرمول‌ها، گزارش‌ها، ویجت‌ها و قالب PDF) بدون رکوردها در قالب JSON."""
+        tab = self.get_object()
+        reports = (
+            FactoryTabReport.objects.filter(tab=tab)
+            .prefetch_related("widgets")
+            .order_by("order", "id")
+        )
+        pdf_tpls = PdfReportTemplate.objects.filter(tab=tab).order_by("-is_default", "id")
+
+        payload = {
+            "schema": "madan.factory_tab.v1",
+            "exported_at": datetime.now().isoformat(timespec="seconds"),
+            "source_factory_id": tab.factory_id,
+            "source_factory_name": tab.factory.name if tab.factory_id else "",
+            "tab": {
+                "key": tab.key,
+                "name": tab.name,
+                "description": tab.description,
+                "icon": tab.icon,
+                "color": tab.color,
+                "record_type": tab.record_type,
+                "line_mode": tab.line_mode,
+                "contractor_mode": tab.contractor_mode,
+                "hour_mode": tab.hour_mode,
+                "require_line": tab.require_line,
+                "contractor_required": tab.contractor_required,
+                "order": tab.order,
+                "is_active": tab.is_active,
+                "parent_key": tab.parent.key if tab.parent_id else None,
+                "parent_name": tab.parent.name if tab.parent_id else None,
+            },
+            "inputs": [
+                {
+                    "key": inp.key,
+                    "name": inp.name,
+                    "input_type": inp.input_type,
+                    "options": inp.options or [],
+                    "unit": inp.unit,
+                    "required": inp.required,
+                    "order": inp.order,
+                    "conditions": inp.conditions or {},
+                }
+                for inp in tab.inputs.all().order_by("order", "id")
+            ],
+            "outputs": [
+                {
+                    "key": out.key,
+                    "name": out.name,
+                    "unit": out.unit,
+                    "formula": out.formula,
+                    "order": out.order,
+                    "conditions": out.conditions or {},
+                }
+                for out in tab.outputs.all().order_by("order", "id")
+            ],
+            "reports": [
+                {
+                    "name": rep.name,
+                    "description": rep.description,
+                    "is_default": rep.is_default,
+                    "order": rep.order,
+                    "is_active": rep.is_active,
+                    "filters": rep.filters or [],
+                    "metrics": rep.metrics or [],
+                    "widgets": [
+                        {
+                            "export_id": w.id,
+                            "widget_type": w.widget_type,
+                            "title": w.title,
+                            "order": w.order,
+                            "is_active": w.is_active,
+                            "config": w.config or {},
+                        }
+                        for w in rep.widgets.all().order_by("order", "id")
+                    ],
+                }
+                for rep in reports
+            ],
+            "pdf_templates": [
+                {
+                    "title": tpl.title,
+                    "subtitle": tpl.subtitle,
+                    "selected_widgets": tpl.selected_widgets or [],
+                    "include_raw_table": tpl.include_raw_table,
+                    "include_charts": tpl.include_charts,
+                    "is_default": tpl.is_default,
+                    "is_active": tpl.is_active,
+                }
+                for tpl in pdf_tpls
+            ],
+        }
+        return Response(payload)
+
+    @action(detail=False, methods=["post"], url_path="import-json")
+    def import_json(self, request):
+        """ایجاد یک تب جدید با تمام ورودی‌ها، خروجی‌ها، گزارش‌ها و ویجت‌ها از فایل JSON (بدون رکوردها)."""
+        import copy
+
+        body = request.data if isinstance(request.data, dict) else {}
+        raw_payload = body.get("payload") if isinstance(body.get("payload"), dict) else body
+        if not isinstance(raw_payload, dict) or not isinstance(raw_payload.get("tab"), dict):
+            return _error("ساختار فایل JSON معتبر نیست؛ بخش tab یافت نشد.")
+
+        user_fac = get_user_factory(request.user)
+        if user_fac is not None:
+            target_factory = user_fac
+        else:
+            fac_id = body.get("factory")
+            if not fac_id:
+                return _error("انتخاب کارخانه مقصد الزامی است.")
+            try:
+                target_factory = Factory.objects.get(pk=int(fac_id))
+            except (Factory.DoesNotExist, ValueError, TypeError):
+                return _error("کارخانه مقصد یافت نشد.", status.HTTP_404_NOT_FOUND)
+
+        tab_meta = raw_payload["tab"]
+        target_key = str(body.get("key") or tab_meta.get("key") or "").strip().replace(" ", "-")
+        target_name = str(body.get("name") or tab_meta.get("name") or "").strip()
+        if not target_key or not target_name:
+            return _error("نام و کلید (key) تب الزامی است.")
+
+        if FactoryTab.objects.filter(factory=target_factory, key=target_key).exists():
+            if body.get("auto_rename"):
+                base = target_key[:50]
+                idx = 2
+                while FactoryTab.objects.filter(factory=target_factory, key=f"{base}-{idx}").exists():
+                    idx += 1
+                target_key = f"{base}-{idx}"
+                target_name = f"{target_name} ({idx})"
+            else:
+                return _error(f"کلید «{target_key}» در کارخانه «{target_factory.name}» قبلاً وجود دارد. کلید دیگری وارد کنید.")
+
+        # Resolve target ParentTab
+        target_parent = None
+        parent_arg = body.get("parent")
+        if parent_arg not in (None, "", "auto"):
+            try:
+                target_parent = ParentTab.objects.get(pk=int(parent_arg), factory=target_factory)
+            except (ParentTab.DoesNotExist, ValueError, TypeError):
+                return _error("تب مادر انتخابی متعلق به این کارخانه نیست.")
+        elif parent_arg in (None, "auto"):
+            if tab_meta.get("parent_key"):
+                target_parent = ParentTab.objects.filter(factory=target_factory, key=tab_meta["parent_key"]).first()
+            if target_parent is None and tab_meta.get("parent_name"):
+                target_parent = ParentTab.objects.filter(factory=target_factory, name=tab_meta["parent_name"]).first()
+
+        valid_line_ids = set(ProductionLine.objects.filter(factory=target_factory).values_list("id", flat=True))
+        valid_device_ids = set(Device.objects.filter(line__factory=target_factory).values_list("id", flat=True))
+
+        def _sanitize_conditions(cond):
+            c = copy.deepcopy(cond) if isinstance(cond, dict) else {}
+            if "line_ids" in c and isinstance(c["line_ids"], list):
+                c["line_ids"] = [lid for lid in c["line_ids"] if lid in valid_line_ids]
+                if not c["line_ids"]:
+                    c.pop("line_ids", None)
+            return c
+
+        def _sanitize_widget_config(cfg):
+            c = copy.deepcopy(cfg) if isinstance(cfg, dict) else {}
+            canvas = c.get("canvas")
+            if isinstance(canvas, dict) and canvas.get("line_id") not in valid_line_ids:
+                canvas["line_id"] = None
+            nodes = c.get("nodes")
+            if isinstance(nodes, list):
+                for n in nodes:
+                    if isinstance(n, dict) and n.get("device_id") not in valid_device_ids:
+                        n["device_id"] = None
+            return c
+
+        with transaction.atomic():
+            new_tab = FactoryTab.objects.create(
+                factory=target_factory,
+                parent=target_parent,
+                key=target_key,
+                name=target_name,
+                description=str(tab_meta.get("description") or ""),
+                icon=tab_meta.get("icon") or "layers",
+                color=tab_meta.get("color") or "slate",
+                record_type=tab_meta.get("record_type") or "range",
+                line_mode=tab_meta.get("line_mode") or "required",
+                contractor_mode=tab_meta.get("contractor_mode") or "optional",
+                hour_mode=tab_meta.get("hour_mode") or "disabled",
+                require_line=bool(tab_meta.get("require_line", True)),
+                contractor_required=bool(tab_meta.get("contractor_required", False)),
+                order=int(tab_meta.get("order") or 0),
+                is_active=bool(tab_meta.get("is_active", True)),
+            )
+
+            for idx, inp in enumerate(raw_payload.get("inputs") or []):
+                if not isinstance(inp, dict) or not inp.get("key") or not inp.get("name"):
+                    continue
+                FactoryTabInput.objects.create(
+                    tab=new_tab,
+                    key=str(inp["key"]),
+                    name=str(inp["name"]),
+                    input_type=inp.get("input_type") or "number",
+                    options=inp.get("options") if isinstance(inp.get("options"), list) else [],
+                    unit=str(inp.get("unit") or ""),
+                    required=bool(inp.get("required", True)),
+                    order=int(inp.get("order") if inp.get("order") is not None else idx),
+                    conditions=_sanitize_conditions(inp.get("conditions")),
+                )
+
+            for idx, out in enumerate(raw_payload.get("outputs") or []):
+                if not isinstance(out, dict) or not out.get("key") or not out.get("name"):
+                    continue
+                FactoryTabOutput.objects.create(
+                    tab=new_tab,
+                    key=str(out["key"]),
+                    name=str(out["name"]),
+                    unit=str(out.get("unit") or ""),
+                    formula=str(out.get("formula") or "0"),
+                    order=int(out.get("order") if out.get("order") is not None else idx),
+                    conditions=_sanitize_conditions(out.get("conditions")),
+                )
+
+            widget_id_map = {}
+            for r_idx, rep in enumerate(raw_payload.get("reports") or []):
+                if not isinstance(rep, dict) or not rep.get("name"):
+                    continue
+                new_rep = FactoryTabReport.objects.create(
+                    factory=target_factory,
+                    scope="tab",
+                    tab=new_tab,
+                    name=str(rep["name"]),
+                    description=str(rep.get("description") or ""),
+                    is_default=bool(rep.get("is_default", False)),
+                    order=int(rep.get("order") if rep.get("order") is not None else r_idx),
+                    is_active=bool(rep.get("is_active", True)),
+                    filters=rep.get("filters") if isinstance(rep.get("filters"), list) else [],
+                    metrics=rep.get("metrics") if isinstance(rep.get("metrics"), list) else [],
+                )
+                created_widgets = []
+                for w_idx, w in enumerate(rep.get("widgets") or []):
+                    if not isinstance(w, dict) or not w.get("title") or not w.get("widget_type"):
+                        continue
+                    cfg = _sanitize_widget_config(w.get("config"))
+                    new_w = FactoryTabWidget.objects.create(
+                        report=new_rep,
+                        widget_type=str(w["widget_type"]),
+                        title=str(w["title"]),
+                        order=int(w.get("order") if w.get("order") is not None else w_idx),
+                        is_active=bool(w.get("is_active", True)),
+                        config=cfg,
+                    )
+                    old_id = w.get("export_id")
+                    if old_id is not None:
+                        widget_id_map[old_id] = new_w.id
+                    created_widgets.append(new_w)
+
+                # Remap layout.parent_id across widgets in this report
+                for nw in created_widgets:
+                    cfg = nw.config if isinstance(nw.config, dict) else {}
+                    layout = cfg.get("layout")
+                    if isinstance(layout, dict) and layout.get("parent_id") is not None:
+                        old_pid = layout.get("parent_id")
+                        if old_pid in widget_id_map:
+                            layout["parent_id"] = widget_id_map[old_pid]
+                            nw.config = cfg
+                            nw.save(update_fields=["config"])
+                        else:
+                            layout.pop("parent_id", None)
+                            nw.config = cfg
+                            nw.save(update_fields=["config"])
+
+            for tpl in raw_payload.get("pdf_templates") or []:
+                if not isinstance(tpl, dict) or not tpl.get("title"):
+                    continue
+                sel_ids = [
+                    widget_id_map[wid]
+                    for wid in (tpl.get("selected_widgets") or [])
+                    if wid in widget_id_map
+                ]
+                PdfReportTemplate.objects.create(
+                    factory=target_factory,
+                    scope="tab",
+                    tab=new_tab,
+                    title=str(tpl["title"]),
+                    subtitle=str(tpl.get("subtitle") or ""),
+                    selected_widgets=sel_ids,
+                    include_raw_table=bool(tpl.get("include_raw_table", True)),
+                    include_charts=bool(tpl.get("include_charts", True)),
+                    is_default=bool(tpl.get("is_default", False)),
+                    is_active=bool(tpl.get("is_active", True)),
+                )
+
+        log_activity(
+            request.user, "create", "تب کارخانه (ایمپورت JSON)",
+            f"{target_factory.name} - {new_tab.name}",
+            request, factory=target_factory,
+        )
+        return Response(FactoryTabSerializer(new_tab).data, status=status.HTTP_201_CREATED)
 
     def perform_create(self, serializer):
         factory = get_user_factory(self.request.user)
@@ -1792,3 +2155,194 @@ def factory_tab_report_types_view(request):
             "filters": list(ALLOWED_REPORT_FILTERS),
         }
     )
+
+
+def _resolve_dashboard_dates(item):
+    from datetime import date, timedelta
+    from .jalali import _g2j
+
+    today = date.today()
+    mode = item.date_range_mode
+    if mode == "today":
+        return today.isoformat(), today.isoformat()
+    if mode == "7d":
+        return (today - timedelta(days=6)).isoformat(), today.isoformat()
+    if mode == "30d":
+        return (today - timedelta(days=29)).isoformat(), today.isoformat()
+    if mode == "jalali_month":
+        _, _, jd = _g2j(today.year, today.month, today.day)
+        return (today - timedelta(days=max(0, jd - 1))).isoformat(), today.isoformat()
+    if mode == "custom":
+        return (
+            item.date_from.isoformat() if item.date_from else None,
+            item.date_to.isoformat() if item.date_to else None,
+        )
+    return None, None
+
+
+class FactoryDashboardItemViewSet(viewsets.ModelViewSet):
+    serializer_class = FactoryDashboardItemSerializer
+    pagination_class = None
+    action_permissions = {
+        "create": "settings.manage",
+        "update": "settings.manage",
+        "partial_update": "settings.manage",
+        "destroy": "settings.manage",
+    }
+    permission_classes = [permissions.IsAuthenticated, HasPermission]
+
+    def get_queryset(self):
+        qs = FactoryDashboardItem.objects.select_related(
+            "factory", "report", "report__tab", "report__tab__parent", "widget"
+        ).prefetch_related("target_users")
+
+        user = self.request.user
+        factory = get_user_factory(user)
+        if factory is not None:
+            qs = qs.filter(factory=factory)
+        factory_q = self.request.query_params.get("factory")
+        if factory_q:
+            qs = qs.filter(factory_id=factory_q)
+
+        manage_mode = self.request.query_params.get("manage") in ("1", "true", "yes")
+        is_admin = bool(user.is_superuser or (hasattr(user, "profile") and user.profile.role == "admin"))
+        if not (manage_mode and is_admin):
+            qs = qs.filter(is_active=True)
+
+        return qs.order_by("factory_id", "order", "id")
+
+    def _visible_items_for_user(self, qs):
+        user = self.request.user
+        manage_mode = self.request.query_params.get("manage") in ("1", "true", "yes")
+        is_admin = bool(user.is_superuser or (hasattr(user, "profile") and user.profile.role == "admin"))
+        items = list(qs)
+        if manage_mode and is_admin:
+            return items
+        role = user.profile.role if hasattr(user, "profile") else "viewer"
+        visible = []
+        for item in items:
+            roles = item.target_roles or []
+            if roles and role not in roles:
+                continue
+            uids = [u.id for u in item.target_users.all()]
+            if uids and user.id not in uids:
+                continue
+            visible.append(item)
+        return visible
+
+    def list(self, request, *args, **kwargs):
+        items = self._visible_items_for_user(self.filter_queryset(self.get_queryset()))
+        serializer = self.get_serializer(items, many=True)
+        return Response(serializer.data)
+
+    @staticmethod
+    def _build_item_run_payload(item, item_data=None, report_cache=None, tab_cache=None):
+        import copy
+        from .serializers import FactoryTabBriefSerializer
+        from .tab_reports import REPORT_MAX_RECORDS, WIDGET_TYPES, run_downtime_report, run_report
+
+        report = item.report
+        date_from, date_to = _resolve_dashboard_dates(item)
+        params = {}
+        if date_from:
+            params["date_from"] = date_from
+        if date_to:
+            params["date_to"] = date_to
+
+        cache_key = (report.id, date_from or "", date_to or "")
+        if report_cache is not None and cache_key in report_cache:
+            base_payload, tab_data = report_cache[cache_key]
+            payload = copy.deepcopy(base_payload)
+        else:
+            if report.scope == "downtime":
+                base_payload = run_downtime_report(report.factory, report, DeviceLog.objects.all(), params)
+                tab_data = None
+            else:
+                tab = report.tab
+                base_qs = FactoryTabRecord.objects.filter(tab=tab)
+                base_payload = run_report(tab, report, base_qs, params)
+                if tab_cache is not None and tab.id in tab_cache:
+                    tab_data = tab_cache[tab.id]
+                else:
+                    tab_data = FactoryTabBriefSerializer(tab).data
+                    if tab_cache is not None:
+                        tab_cache[tab.id] = tab_data
+            if report_cache is not None:
+                report_cache[cache_key] = (base_payload, tab_data)
+            payload = copy.deepcopy(base_payload)
+
+        widgets = payload.get("widgets") or []
+        if item.widget_id:
+            widgets = [w for w in widgets if w.get("id") == item.widget_id]
+        for w in widgets:
+            if item.title:
+                w["title"] = item.title
+            layout = dict(w.get("layout") or {})
+            layout["col_span"] = item.col_span or "full"
+            w["layout"] = layout
+        payload["widgets"] = widgets
+        payload["meta"] = {
+            "engine": "tab_reports/1",
+            "date_from": date_from,
+            "date_to": date_to,
+            "max_records": REPORT_MAX_RECORDS,
+            "widget_types": sorted(WIDGET_TYPES),
+        }
+        return {
+            "item": item_data if item_data is not None else FactoryDashboardItemSerializer(item).data,
+            "tab": tab_data,
+            "run": payload,
+        }
+
+    @action(detail=True, methods=["get"])
+    def run(self, request, pk=None):
+        item = self.get_object()
+        return Response(self._build_item_run_payload(item))
+
+    @action(detail=False, methods=["get"], url_path="run-all")
+    def run_all(self, request):
+        """اجرای دسته‌ای همه کارت‌های داشبورد در یک درخواست با اشتراک‌گذاری نتیجه گزارش‌های هم‌منبع."""
+        items = self._visible_items_for_user(self.filter_queryset(self.get_queryset()))
+        serialized_items = FactoryDashboardItemSerializer(items, many=True).data
+        report_cache = {}
+        tab_cache = {}
+        runs = {}
+        for item, item_data in zip(items, serialized_items):
+            try:
+                runs[str(item.id)] = self._build_item_run_payload(
+                    item,
+                    item_data=item_data,
+                    report_cache=report_cache,
+                    tab_cache=tab_cache,
+                )
+            except Exception:  # noqa: BLE001
+                continue
+        return Response({"items": serialized_items, "runs": runs})
+
+
+class PdfReportTemplateViewSet(viewsets.ModelViewSet):
+    serializer_class = PdfReportTemplateSerializer
+    pagination_class = None
+    action_permissions = {
+        "create": "settings.manage",
+        "update": "settings.manage",
+        "partial_update": "settings.manage",
+        "destroy": "settings.manage",
+    }
+    permission_classes = [permissions.IsAuthenticated, HasPermission]
+
+    def get_queryset(self):
+        qs = PdfReportTemplate.objects.select_related("factory", "tab")
+        factory = get_user_factory(self.request.user)
+        if factory is not None:
+            qs = qs.filter(factory=factory)
+        factory_q = self.request.query_params.get("factory")
+        if factory_q:
+            qs = qs.filter(factory_id=factory_q)
+        tab_q = self.request.query_params.get("tab")
+        if tab_q:
+            qs = qs.filter(Q(tab_id=tab_q) | Q(scope="all"))
+        active = self.request.query_params.get("active")
+        if active == "1":
+            qs = qs.filter(is_active=True)
+        return qs.order_by("factory_id", "-is_default", "id")
