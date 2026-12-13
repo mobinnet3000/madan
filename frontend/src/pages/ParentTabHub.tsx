@@ -156,6 +156,7 @@ export default function ParentTabHub() {
             const st = stats[tab.id]
             const typeBadge = getTabTypeBadge(tab.tab_type)
             const isDowntime = tab.tab_type === 'downtime'
+            const isExplorationDrilling = tab.tab_type === 'exploration_drilling'
             return (
               <Link
                 key={tab.id}
@@ -199,12 +200,22 @@ export default function ParentTabHub() {
                       <div className="mt-1 text-2xl font-black text-[#c92127] dark:text-rose-400">
                         {loadingStats ? '...' : formatNumber(st?.count ?? 0)}
                         <span className="mr-1.5 text-xs font-bold text-[#0f1821]/70 dark:text-slate-300">
-                          {isDowntime ? 'رویداد توقف' : 'رکورد ثبت‌شده'}
+                          {isDowntime
+                            ? 'رویداد توقف'
+                            : isExplorationDrilling
+                              ? 'گزارش / گمانه'
+                              : 'رکورد ثبت‌شده'}
                         </span>
                       </div>
                     </div>
                     <span className="rounded-lg bg-white/80 px-2.5 py-1 text-[11px] font-bold text-[#0f1821] dark:bg-slate-900 dark:text-slate-200">
-                      {isDowntime ? 'تب توقفاتی' : tab.record_type === 'daily' ? 'ثبت روزانه' : 'بازه تاریخی'}
+                      {isDowntime
+                        ? 'تب توقفاتی'
+                        : isExplorationDrilling
+                          ? 'مدیریت حفاری اکتشافی'
+                          : tab.record_type === 'daily'
+                            ? 'ثبت روزانه'
+                            : 'بازه تاریخی'}
                     </span>
                   </div>
 
@@ -216,7 +227,9 @@ export default function ParentTabHub() {
                     <span>
                       {isDowntime
                         ? 'ثبت توقف، راندمان و گزارش‌ساز'
-                        : `${tab.inputs?.length ?? 0} ورودی · ${tab.outputs?.length ?? 0} خروجی`}
+                        : isExplorationDrilling
+                          ? 'پروژه‌ها، گمانه‌ها، CR/RQD، توقفات و هزینه‌ها'
+                          : `${tab.inputs?.length ?? 0} ورودی · ${tab.outputs?.length ?? 0} خروجی`}
                     </span>
                   </div>
                 </div>

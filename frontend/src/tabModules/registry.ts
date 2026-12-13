@@ -10,6 +10,9 @@ import type { TabModuleDefinition } from './types'
 
 const SimpleTabPage = lazy(() => import('./simple/SimpleTabPage'))
 const DowntimeTabPage = lazy(() => import('./downtime/DowntimeTabPage'))
+const ExplorationDrillingTabPage = lazy(
+  () => import('./explorationDrilling/ExplorationDrillingTabPage'),
+)
 
 const registry = new Map<string, TabModuleDefinition>()
 
@@ -36,6 +39,17 @@ registerTabModule({
     'bg-rose-50 text-rose-700 ring-1 ring-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:ring-rose-900/60',
   description: 'ثبت و پایش توقفات خطوط و تجهیزات، شیفت‌ها، علل خرابی و گزارش‌ساز تحلیلی',
   Component: DowntimeTabPage,
+})
+
+registerTabModule({
+  key: 'exploration_drilling',
+  label: 'مدیریت حفاری اکتشافی',
+  badgeLabel: 'حفاری اکتشافی',
+  badgeClassName:
+    'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:ring-emerald-900/60',
+  description:
+    'مدیریت پروژه‌ها و گمانه‌ها، گزارش روزانه حفاری، تحلیل توقفات و تجهیزات، مغزه‌گیری و RQD، هزینه‌ها و داشبورد اکتشاف',
+  Component: ExplorationDrillingTabPage,
 })
 
 export function getTabModule(tabType?: string | null): TabModuleDefinition {

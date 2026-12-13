@@ -57,6 +57,7 @@ INSTALLED_APPS = [
     'whitenoise',
     'accounts',
     'machines',
+    'exploration_drilling',
 ]
 
 # ── Middleware ──
