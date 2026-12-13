@@ -45,6 +45,12 @@ def _normalize(value):
     if value is None:
         return None
     if isinstance(value, datetime):
+        if value.tzinfo is not None:
+            try:
+                from django.utils import timezone as dj_tz
+                value = dj_tz.localtime(value)
+            except Exception:  # noqa: BLE001
+                pass
         value = value.date()
     elif not isinstance(value, py_date):
         return None

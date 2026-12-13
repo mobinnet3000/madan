@@ -152,9 +152,17 @@ export interface RoleMatrixData {
   restricted_by_role?: Partial<Record<Role, string[]>>
 }
 
+export interface ActivityLogChange {
+  key?: string
+  field: string
+  old: unknown
+  new: unknown
+}
+
 export interface ActivityLogEntry {
   id: number
   username: string
+  full_name?: string
   role: string
   action: 'login' | 'logout' | 'create' | 'update' | 'delete'
   model_name: string
@@ -162,8 +170,36 @@ export interface ActivityLogEntry {
   description: string
   factory_name: string | null
   ip: string | null
+  user_agent?: string
+  device_label?: string
+  details?: {
+    changes?: ActivityLogChange[]
+    inputs?: Record<string, unknown>
+    record_id?: number
+    widget_id?: number
+    widget_type?: string
+    tab?: string
+    report?: string
+    date_jalali?: string
+    line?: string | null
+    contractor?: string | null
+    device?: string
+    shift?: string
+    runtime_hours?: number
+    downtime_hours?: number
+    created_count?: number
+    updated_count?: number
+    failed_count?: number
+    role?: string
+    method?: string
+    path?: string
+    [k: string]: unknown
+  }
   timestamp: string
   timestamp_jalali?: string
+  date_jalali?: string
+  time_tehran?: string
+  weekday_fa?: string
 }
 
 // ── عملکرد بخش تولید (Actual Analysis داینامیک) ──

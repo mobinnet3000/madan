@@ -1,13 +1,13 @@
 import { useMemo } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
-import { Home, Menu, Lock } from 'lucide-react'
+import { Lock } from 'lucide-react'
 import { useAuth } from '../../store/AuthContext'
 import { useFactory } from '../../store/FactoryContext'
 import { getVisibleNavigation } from './navConfig'
 import { tabIcon } from '../../utils/tabIcons'
 import { classNames } from '../../utils'
 
-export default function MobileBottomNav({ onMenuClick }: { onMenuClick: () => void }) {
+export default function MobileBottomNav() {
   const { user } = useAuth()
   const { selectedFactory } = useFactory()
   const location = useLocation()
@@ -32,31 +32,15 @@ export default function MobileBottomNav({ onMenuClick }: { onMenuClick: () => vo
     return null
   }, [location.pathname, visibleChildTabs, visibleParentTabs])
 
-  const quickParents = visibleParentTabs.slice(0, 3)
+  if (visibleParentTabs.length === 0) return null
 
   return (
     <nav
-      aria-label="ناوبری موبایل"
+      aria-label="بخش‌های اصلی"
       className="fixed inset-x-0 bottom-0 z-30 border-t border-[#e4ddd2] bg-[#f7f3ee]/95 backdrop-blur-xl dark:border-slate-800 dark:bg-slate-950/95 lg:hidden pb-[env(safe-area-inset-bottom)]"
     >
-      <div className="mx-auto flex h-14 max-w-lg items-stretch justify-around px-1">
-        <NavLink
-          to="/"
-          end
-          className={({ isActive }) =>
-            classNames(
-              'flex flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[10px] font-bold transition',
-              isActive
-                ? 'text-[#c77817] dark:text-[#efa73f]'
-                : 'text-slate-500 hover:text-[#0f1821] dark:text-slate-400 dark:hover:text-slate-200',
-            )
-          }
-        >
-          <Home className="h-5 w-5" />
-          <span className="truncate">داشبورد</span>
-        </NavLink>
-
-        {quickParents.map((pt) => {
+      <div className="mx-auto flex h-[60px] max-w-lg items-center justify-around px-1.5">
+        {visibleParentTabs.map((pt) => {
           const Icon = tabIcon(pt.icon)
           const isActive = activeParentId === pt.id
           return (
@@ -64,30 +48,26 @@ export default function MobileBottomNav({ onMenuClick }: { onMenuClick: () => vo
               key={pt.id}
               to={`/parent-tabs/${pt.id}`}
               className={classNames(
-                'flex flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[10px] font-bold transition min-w-0',
+                'flex flex-1 flex-col items-center justify-center gap-0.5 py-1 text-[10px] font-extrabold transition min-w-0',
                 isActive
-                  ? 'text-[#c77817] dark:text-[#efa73f]'
-                  : 'text-slate-500 hover:text-[#0f1821] dark:text-slate-400 dark:hover:text-slate-200',
-                !pt.is_active && 'opacity-65',
+                  ? 'text-[#935a1a] dark:text-[#efa73f]'
+                  : 'text-slate-600 hover:text-[#0f1821] dark:text-slate-400 dark:hover:text-slate-200',
+                !pt.is_active && 'opacity-60',
               )}
             >
-              <div className="relative">
-                <Icon className="h-5 w-5" />
-                {!pt.is_active && <Lock className="absolute -top-1 -left-1.5 h-3 w-3 text-[#c92127]" />}
-              </div>
-              <span className="max-w-full truncate">{pt.name}</span>
+              <span
+                className={classNames(
+                  'relative flex h-7 w-12 items-center justify-center rounded-full transition-colors',
+                  isActive ? 'bg-[#efa73f]/25 text-[#935a1a] dark:bg-[#efa73f]/20 dark:text-[#efa73f]' : '',
+                )}
+              >
+                <Icon className="h-[19px] w-[19px]" />
+                {!pt.is_active && <Lock className="absolute top-0.5 left-2 h-2.5 w-2.5 text-[#c92127]" />}
+              </span>
+              <span className="max-w-full truncate px-0.5">{pt.name}</span>
             </NavLink>
           )
         })}
-
-        <button
-          type="button"
-          onClick={onMenuClick}
-          className="flex flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[10px] font-bold text-slate-500 transition hover:text-[#0f1821] dark:text-slate-400 dark:hover:text-slate-200"
-        >
-          <Menu className="h-5 w-5" />
-          <span>منو</span>
-        </button>
       </div>
     </nav>
   )

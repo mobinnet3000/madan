@@ -15,6 +15,18 @@ export default defineConfig(function (_a) {
                 '/media': { target: proxyTarget, changeOrigin: true },
             },
         },
-        build: { outDir: 'dist' },
+        build: {
+            outDir: 'dist',
+            rollupOptions: {
+                output: {
+                    manualChunks: {
+                        react: ['react', 'react-dom', 'react-router-dom'],
+                        charts: ['recharts'],
+                        icons: ['lucide-react'],
+                        motion: ['framer-motion'],
+                    },
+                },
+            },
+        },
     };
 });

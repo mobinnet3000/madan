@@ -6,8 +6,8 @@
         try {
           var t = localStorage.getItem('theme');
           if (t === 'dark') document.documentElement.classList.add('dark');
-          else if (t === 'light') document.documentElement.classList.remove('dark');
-          else if (matchMedia('(prefers-color-scheme: dark)').matches) document.documentElement.classList.add('dark');
+          else if (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches) document.documentElement.classList.add('dark');
+          else document.documentElement.classList.remove('dark');
         } catch (e) {}
       })();
     </script>
@@ -18,8 +18,11 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <script type="module" crossorigin src="/assets/index-Bs942jL5.js"></script>
-    <link rel="stylesheet" crossorigin href="/assets/index-Dl3O8Luf.css">
+    <script type="module" crossorigin src="/assets/index-CsXFb9ku.js"></script>
+    <link rel="modulepreload" crossorigin href="/assets/react-BhzC0mAq.js">
+    <link rel="modulepreload" crossorigin href="/assets/motion-83s0dvrk.js">
+    <link rel="modulepreload" crossorigin href="/assets/icons-DvagKDKW.js">
+    <link rel="stylesheet" crossorigin href="/assets/index-DEUlMdE3.css">
   </head>
   <body>
     <div id="root"></div>

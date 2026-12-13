@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
   Calendar,
@@ -123,16 +123,23 @@ export default function Dashboard() {
     [user, selectedFactory],
   )
 
+  const dashAbortRef = useRef<AbortController | null>(null)
+
   const loadDashboard = useCallback(async () => {
     if (!selectedFactory) return
+    dashAbortRef.current?.abort()
+    const ctrl = new AbortController()
+    dashAbortRef.current = ctrl
     setLoading(true)
     try {
       if (canManage && manageOpen) {
         const list = await getDashboardItems({ factory: selectedFactory.id, manage: 1 })
+        if (ctrl.signal.aborted) return
         setItems(list)
         setRuns({})
       } else {
-        const res = await runAllDashboardItems({ factory: selectedFactory.id })
+        const res = await runAllDashboardItems({ factory: selectedFactory.id }, ctrl.signal)
+        if (ctrl.signal.aborted) return
         setItems(res.items ?? [])
         const map: Record<number, FactoryDashboardItemRun> = {}
         Object.entries(res.runs ?? {}).forEach(([k, v]) => {
@@ -141,14 +148,16 @@ export default function Dashboard() {
         setRuns(map)
       }
     } catch (e: any) {
+      if (ctrl.signal.aborted || e?.name === 'CanceledError' || e?.code === 'ERR_CANCELED') return
       notify(e.message || 'خطا در بارگذاری داشبورد', 'error')
     } finally {
-      setLoading(false)
+      if (!ctrl.signal.aborted) setLoading(false)
     }
   }, [selectedFactory, canManage, manageOpen, notify])
 
   useEffect(() => {
     loadDashboard()
+    return () => { dashAbortRef.current?.abort() }
   }, [loadDashboard])
 
   const loadBuilderSources = useCallback(async () => {

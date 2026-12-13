@@ -1,13 +1,9 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { Plus, Pencil, Trash2, X, Filter, Loader2, Layers, BarChart3, ListChecks, Download, FileText, FileSpreadsheet, FileJson, Globe, ChevronDown, ChevronUp, Activity, Settings2, TableProperties, SlidersHorizontal, LayoutDashboard, Search, Table2, LayoutList, HelpCircle, Lock, RefreshCw } from 'lucide-react'
 import TabReportPanel from '../components/factoryTabs/TabReportPanel'
-import TabSettingsPanel from '../components/factoryTabs/TabSettingsPanel'
-import PdfReportExportModal from '../components/reports/PdfReportExportModal'
 import { tabIcon } from '../utils/tabIcons'
-import ReportBuilderPanel from '../components/factoryTabs/ReportBuilderPanel'
 import { TabRecordForm, type TabFormState } from '../components/factoryTabs/TabRecordForm'
-import BulkRecordModal from '../components/factoryTabs/BulkRecordModal'
 import {
   type AggregationMode,
   AGGREGATION_MODES,
@@ -19,6 +15,11 @@ import TabViewSettingsModal, {
   loadTabViewSettings,
   saveTabViewSettings,
 } from '../components/factoryTabs/TabViewSettingsModal'
+
+const TabSettingsPanel = lazy(() => import('../components/factoryTabs/TabSettingsPanel'))
+const PdfReportExportModal = lazy(() => import('../components/reports/PdfReportExportModal'))
+const ReportBuilderPanel = lazy(() => import('../components/factoryTabs/ReportBuilderPanel'))
+const BulkRecordModal = lazy(() => import('../components/factoryTabs/BulkRecordModal'))
 import { useFactory } from '../store/FactoryContext'
 import { useAuth } from '../store/AuthContext'
 import { hasPerm, hasTabPerm } from '../constants'
@@ -32,6 +33,7 @@ import {
   getFactoryTabRecords,
   getFactoryTabReports,
   getFactoryTabSchema,
+  invalidateFactoryTabSchema,
   runFactoryTabReport,
   updateFactoryTabRecord,
   type AggStatBucket,
@@ -128,6 +130,11 @@ export default function FactoryTabs() {
   const [recomputeDateTo, setRecomputeDateTo] = useState('')
   const [recomputeLoading, setRecomputeLoading] = useState(false)
   const loadAbortRef = useRef<AbortController | null>(null)
+  const reportAbortRef = useRef<AbortController | null>(null)
+  const lastReportKeyRef = useRef<string>('')
+  const inFlightReportKeyRef = useRef<string>('')
+  const runDataRef = useRef<FactoryTabReportRun | null>(null)
+  runDataRef.current = runData
   const pageSize = viewSettings.daysPerPage
   const FLAT_PAGE_SIZE = 50
   const DAY_CHILD_PAGE_SIZE = 50
@@ -418,18 +425,45 @@ export default function FactoryTabs() {
       .catch((e) => notify(e.message || 'خطا در دریافت گزارش‌ها', 'error'))
   }, [activeTabId, notify])
 
-  const loadReport = useCallback(() => {
-    if (!reportId) { setRunData(null); return }
-    setLoadingReport(true)
+  const loadReport = useCallback((force = false) => {
+    if (!reportId) {
+      setRunData(null)
+      lastReportKeyRef.current = ''
+      inFlightReportKeyRef.current = ''
+      return
+    }
     const params: Record<string, unknown> = {}
     if (filters.line) params.line = filters.line
     if (filters.contractor) params.contractor = filters.contractor
     if (filters.date_from) params.date_from = filters.date_from
     if (filters.date_to) params.date_to = filters.date_to
-    runFactoryTabReport(Number(reportId), params)
-      .then(setRunData)
-      .catch((e) => notify(e.message || 'خطا در اجرای گزارش', 'error'))
-      .finally(() => setLoadingReport(false))
+    const reqKey = `${reportId}|${JSON.stringify(params)}`
+    if (!force && lastReportKeyRef.current === reqKey && runDataRef.current) return
+    if (!force && inFlightReportKeyRef.current === reqKey) return
+
+    reportAbortRef.current?.abort()
+    const ctrl = new AbortController()
+    reportAbortRef.current = ctrl
+    inFlightReportKeyRef.current = reqKey
+    setLoadingReport(true)
+    runFactoryTabReport(Number(reportId), params, ctrl.signal)
+      .then((res) => {
+        if (ctrl.signal.aborted) return
+        lastReportKeyRef.current = reqKey
+        inFlightReportKeyRef.current = ''
+        setRunData(res)
+      })
+      .catch((e: { name?: string; code?: string; message?: string }) => {
+        if (ctrl.signal.aborted || e?.name === 'CanceledError' || e?.code === 'ERR_CANCELED') return
+        inFlightReportKeyRef.current = ''
+        notify(e.message || 'خطا در اجرای گزارش', 'error')
+      })
+      .finally(() => {
+        if (!ctrl.signal.aborted) {
+          inFlightReportKeyRef.current = ''
+          setLoadingReport(false)
+        }
+      })
   }, [reportId, filters, notify])
 
   useEffect(() => {
@@ -440,16 +474,28 @@ export default function FactoryTabs() {
     if (selectedFactory && (canViewReports || canDesignWidgets)) loadReports()
     else setReports([])
   }, [selectedFactory, canViewReports, canDesignWidgets, loadReports])
-  useEffect(() => { if (tab === 'report' && reportId && canViewReports) loadReport() }, [tab, reportId, canViewReports, loadReport])
+  useEffect(() => {
+    if (tab === 'report' && reportId && canViewReports) loadReport(false)
+  }, [tab, reportId, canViewReports, loadReport])
+  useEffect(() => {
+    if (tab === 'widgets') {
+      lastReportKeyRef.current = ''
+      inFlightReportKeyRef.current = ''
+    }
+  }, [tab])
   useEffect(() => {
     const initialTab = canViewRecords ? 'records' : canViewReports ? 'report' : canDesignWidgets ? 'widgets' : canManage ? 'settings' : 'records'
     setTab(initialTab)
+    lastReportKeyRef.current = ''
+    inFlightReportKeyRef.current = ''
+    reportAbortRef.current?.abort()
     setPage(1); setFilters(currentJalaliMonthRange()); setReportId(''); setRunData(null); setSearchQuery(''); setDebouncedSearch(''); setSearchField('all'); setHasLoadedOnce(false); setExpandedDates({}); setDayChildren({})
   }, [routeTabId])
 
   const onSaved = () => {
+    lastReportKeyRef.current = ''
     load()
-    if (tab === 'report') loadReport()
+    if (tab === 'report') loadReport(true)
   }
 
   const openCreate = () => {
@@ -1049,7 +1095,9 @@ export default function FactoryTabs() {
       </div>
 
       {tab === 'widgets' && selectedTab && canDesignWidgets ? (
-        <ReportBuilderPanel tab={selectedTab} />
+        <Suspense fallback={<TableSkeleton rows={5} />}>
+          <ReportBuilderPanel tab={selectedTab} />
+        </Suspense>
       ) : tab === 'settings' && selectedTab && canManage ? (
         <div className="space-y-4">
           {canDesignWidgets && (
@@ -1068,7 +1116,16 @@ export default function FactoryTabs() {
               </button>
             </div>
           )}
-          <TabSettingsPanel tabId={selectedTab.id} onChanged={reload} />
+          <Suspense fallback={<TableSkeleton rows={5} />}>
+            <TabSettingsPanel
+              tabId={selectedTab.id}
+              onChanged={() => {
+                invalidateFactoryTabSchema(selectedTab.id)
+                lastReportKeyRef.current = ''
+                reload()
+              }}
+            />
+          </Suspense>
         </div>
       ) : !selectedTab ? (
         <EmptyState
@@ -1306,7 +1363,7 @@ export default function FactoryTabs() {
                               ))}
                             </select>
 
-                            <div className="relative w-full sm:w-auto flex-1 sm:flex-initial">
+                            <div className="relative">
                               <Search className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
                               <input
                                 type="text"
@@ -1323,8 +1380,8 @@ export default function FactoryTabs() {
                                     setPage(1)
                                   }
                                 }}
-                                placeholder="جستجو در ردیف‌ها..."
-                                className="h-9 sm:h-8 w-full sm:w-56 rounded-lg border border-ink-200 bg-white pr-8 pl-12 text-xs outline-none transition sm:focus:w-72 focus:border-brand-500 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                                placeholder="جستجو در ردیف‌ها (متن، تاریخ، >عدد، چند کلمه)..."
+                                className="h-8 w-56 rounded-lg border border-ink-200 bg-white pr-8 pl-12 text-xs outline-none transition focus:w-72 focus:border-brand-500 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                               />
                               <div className="absolute left-1.5 top-1/2 flex -translate-y-1/2 items-center gap-1">
                                 {loading && <Loader2 className="h-3.5 w-3.5 animate-spin text-brand-500" />}
@@ -1460,113 +1517,8 @@ export default function FactoryTabs() {
                         هیچ رکوردی با عبارت «{debouncedSearch || searchQuery}» مطابقت ندارد.
                       </div>
                     ) : viewSettings.viewMode === 'flat' ? (
-                      /* حالت جدول کامل ستونی (کارت در موبایل و جدول در دسکتاپ) */
-                      <div className={`transition-opacity ${loading ? 'opacity-60' : ''}`}>
-                        {/* نمای کارت برای موبایل */}
-                        <div className="divide-y divide-ink-100 dark:divide-slate-800 md:hidden">
-                          {sorted.map((p, idx) => (
-                            <div key={p.id} className="space-y-2.5 bg-white/80 p-3.5 dark:bg-slate-900/60">
-                              <div className="flex items-center justify-between gap-2">
-                                <div className="flex items-center gap-2 min-w-0">
-                                  {canEdit && (
-                                    <input
-                                      type="checkbox"
-                                      className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500 cursor-pointer"
-                                      checked={selectedRecordIds.includes(p.id)}
-                                      onChange={(e) => {
-                                        if (e.target.checked) {
-                                          setSelectedRecordIds((prev) => (prev.includes(p.id) ? prev : [...prev, p.id]))
-                                        } else {
-                                          setSelectedRecordIds((prev) => prev.filter((id) => id !== p.id))
-                                        }
-                                      }}
-                                    />
-                                  )}
-                                  <span className="text-[11px] font-bold text-slate-400">#{(page - 1) * FLAT_PAGE_SIZE + idx + 1}</span>
-                                  <span className="font-mono text-xs font-extrabold text-slate-800 dark:text-slate-100" dir="ltr">
-                                    {isDaily ? formatDate(p.date_from) : `${formatDate(p.date_from)} تا ${formatDate(p.date_to)}`}
-                                  </span>
-                                  {showHourCol && p.hour && (
-                                    <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300" dir="ltr">
-                                      {p.hour.slice(0, 5)}
-                                    </span>
-                                  )}
-                                </div>
-                                <div className="flex items-center gap-1 shrink-0">
-                                  {canEdit && (
-                                    <button
-                                      className="rounded-lg p-2 text-ink-400 hover:bg-ink-100 hover:text-brand-600 dark:hover:bg-slate-800"
-                                      onClick={() => openEdit(p)}
-                                      title="ویرایش"
-                                    >
-                                      <Pencil className="h-4 w-4" />
-                                    </button>
-                                  )}
-                                  {canDelete && (
-                                    <button
-                                      className="rounded-lg p-2 text-ink-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/50"
-                                      onClick={() => setConfirmId(p.id)}
-                                      title="حذف"
-                                    >
-                                      <Trash2 className="h-4 w-4" />
-                                    </button>
-                                  )}
-                                </div>
-                              </div>
-
-                              {(showLineCol || showContractorCol) && (
-                                <div className="flex flex-wrap gap-1.5 text-[11px]">
-                                  {showLineCol && p.line?.name && (
-                                    <span className="rounded-lg bg-slate-100 px-2 py-0.5 font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                                      خط: {p.line.name}
-                                    </span>
-                                  )}
-                                  {showContractorCol && p.contractor?.name && (
-                                    <span className="rounded-lg bg-slate-100 px-2 py-0.5 font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                                      پیمانکار: {p.contractor.name}
-                                    </span>
-                                  )}
-                                </div>
-                              )}
-
-                              <div className="grid grid-cols-2 gap-1.5">
-                                {visibleInputDefs.map((inp) => {
-                                  const raw = p.inputs?.[inp.key]
-                                  if (raw === undefined || raw === null || raw === '') return null
-                                  return (
-                                    <div key={inp.key} className="rounded-xl border border-slate-200/80 bg-slate-50/70 px-2.5 py-1.5 dark:border-slate-800 dark:bg-slate-800/50">
-                                      <div className="truncate text-[10px] text-slate-500 dark:text-slate-400">{inp.name}</div>
-                                      <div className="mt-0.5 truncate text-xs font-bold text-ink-800 dark:text-slate-100">
-                                        {inp.input_type === 'number' && !isNaN(Number(raw)) ? formatNumber(Number(raw), 2) : String(raw)}
-                                        {inp.unit ? <span className="mr-1 text-[10px] font-normal text-slate-400">{inp.unit}</span> : null}
-                                      </div>
-                                    </div>
-                                  )
-                                })}
-                                {visibleOutputKeys.map((k) => {
-                                  const v = p.outputs?.[k]
-                                  if (v === undefined || v === null || v === '') return null
-                                  return (
-                                    <div key={k} className="rounded-xl border border-brand-200/80 bg-brand-50/60 px-2.5 py-1.5 dark:border-brand-900/40 dark:bg-brand-950/25">
-                                      <div className="truncate text-[10px] text-brand-700 dark:text-brand-300">{tabOutputLabel(selectedTab, k)}</div>
-                                      <div className="mt-0.5 truncate text-xs font-extrabold text-brand-800 dark:text-brand-200">
-                                        {typeof v === 'string' ? v : formatNumber(v, 2)}
-                                      </div>
-                                    </div>
-                                  )
-                                })}
-                              </div>
-
-                              {viewSettings.showNoteInRow && p.note && (
-                                <div className="text-[11px] text-ink-500 dark:text-slate-400">
-                                  توضیحات: {p.note}
-                                </div>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-
-                        <div className="hidden overflow-x-auto md:block">
+                      /* حالت جدول کامل ستونی (مشابه اکسل) */
+                      <div className={`overflow-x-auto transition-opacity ${loading ? 'opacity-60' : ''}`}>
                         <table className="w-full text-sm">
                           <thead>
                             <tr className="border-b border-ink-100 bg-ink-50/60 text-right text-xs text-ink-500 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-400">
@@ -1730,7 +1682,6 @@ export default function FactoryTabs() {
                             ))}
                           </tbody>
                         </table>
-                        </div>
                       </div>
                     ) : (
                       /* حالت دسته‌بندی‌شده بر اساس روز */
@@ -2082,33 +2033,37 @@ export default function FactoryTabs() {
       </Modal>
 
       {bulkModalOpen && selectedTab && (
-        <BulkRecordModal
-          open={bulkModalOpen}
-          onClose={() => setBulkModalOpen(false)}
-          tab={selectedTab}
-          schema={tabSchema}
-          onSuccess={load}
-        />
+        <Suspense fallback={null}>
+          <BulkRecordModal
+            open={bulkModalOpen}
+            onClose={() => setBulkModalOpen(false)}
+            tab={selectedTab}
+            schema={tabSchema}
+            onSuccess={onSaved}
+          />
+        </Suspense>
       )}
 
-      {selectedTab && selectedFactory && (
-        <PdfReportExportModal
-          open={pdfBuilderOpen}
-          onClose={() => setPdfBuilderOpen(false)}
-          factoryId={selectedFactory.id}
-          factoryName={selectedFactory.name}
-          tab={selectedTab}
-          initialDateFrom={filters.date_from || ''}
-          initialDateTo={filters.date_to || ''}
-          rawColumns={pdfPrepared.columns}
-          rawRows={pdfPrepared.rows}
-          totalRecordsCount={pdfPrepared.totalCount}
-          initialReports={reports}
-          initialReportId={reportId}
-          initialRun={runData}
-          filterLine={filters.line}
-          filterContractor={filters.contractor}
-        />
+      {pdfBuilderOpen && selectedTab && selectedFactory && (
+        <Suspense fallback={null}>
+          <PdfReportExportModal
+            open={pdfBuilderOpen}
+            onClose={() => setPdfBuilderOpen(false)}
+            factoryId={selectedFactory.id}
+            factoryName={selectedFactory.name}
+            tab={selectedTab}
+            initialDateFrom={filters.date_from || ''}
+            initialDateTo={filters.date_to || ''}
+            rawColumns={pdfPrepared.columns}
+            rawRows={pdfPrepared.rows}
+            totalRecordsCount={pdfPrepared.totalCount}
+            initialReports={reports}
+            initialReportId={reportId}
+            initialRun={runData}
+            filterLine={filters.line}
+            filterContractor={filters.contractor}
+          />
+        </Suspense>
       )}
 
       {selectedTab && (

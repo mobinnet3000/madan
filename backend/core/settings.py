@@ -1,12 +1,22 @@
 import os
 from pathlib import Path
-from decouple import config, Csv
+from decouple import Config, Csv, RepositoryEmpty, RepositoryEnv
 from django.core.exceptions import ImproperlyConfigured
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
+# ── Environment loader (works reliably from any CWD, including cPanel Passenger) ──
+_DJANGO_ENV = os.environ.get("DJANGO_ENV", "").strip().lower()
+_env_candidates = (
+    [BASE_DIR / ".env.production", BASE_DIR / ".env", BASE_DIR.parent / ".env"]
+    if _DJANGO_ENV == "production"
+    else [BASE_DIR / ".env", BASE_DIR.parent / ".env"]
+)
+_env_file = next((p for p in _env_candidates if p.is_file()), None)
+config = Config(RepositoryEnv(str(_env_file)) if _env_file else RepositoryEmpty())
+
 # ── Core ──
-DEBUG = config('DJANGO_DEBUG', default=True, cast=bool)
+DEBUG = config('DJANGO_DEBUG', default=(_DJANGO_ENV != 'production'), cast=bool)
 _SECRET = config('DJANGO_SECRET_KEY', default=None)
 if not _SECRET:
     if DEBUG:
@@ -52,6 +62,7 @@ INSTALLED_APPS = [
 # ── Middleware ──
 MIDDLEWARE = [
     "corsheaders.middleware.CorsMiddleware",
+    "django.middleware.gzip.GZipMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
@@ -124,8 +135,8 @@ REST_FRAMEWORK = {
         'rest_framework.throttling.UserRateThrottle',
     ],
     'DEFAULT_THROTTLE_RATES': {
-        'anon': '20/hour',
-        'user': '1000/hour',
+        'anon': '120/hour',
+        'user': '5000/hour',
     },
     'EXCEPTION_HANDLER': 'core.exceptions.drf_exception_handler',
     'TEST_REQUEST_DEFAULT_FORMAT': 'json',
@@ -146,9 +157,20 @@ USE_I18N = True
 USE_TZ = True
 
 # ── Static files (WhiteNoise) ──
-STATIC_URL = config('DJANGO_STATIC_URL', default='static/')
+STATIC_URL = config('DJANGO_STATIC_URL', default='/static/')
 STATIC_ROOT = config('DJANGO_STATIC_ROOT', default=str(BASE_DIR / 'staticfiles'))
-STATICFILES_STORAGE = "whitenoise.storage.CompressedManifestStaticFilesStorage"
+STORAGES = {
+    "default": {
+        "BACKEND": "django.core.files.storage.FileSystemStorage",
+    },
+    "staticfiles": {
+        "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage",
+    },
+}
+WHITENOISE_MANIFEST_STRICT = False
+FRONTEND_DIST_DIR = Path(config('FRONTEND_DIST_DIR', default=str(BASE_DIR.parent / 'frontend' / 'dist')))
+if FRONTEND_DIST_DIR.exists():
+    WHITENOISE_ROOT = FRONTEND_DIST_DIR
 
 # ── Media ──
 MEDIA_URL = config('DJANGO_MEDIA_URL', default='/media/')

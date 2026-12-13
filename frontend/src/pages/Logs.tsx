@@ -976,7 +976,7 @@ export default function Logs() {
                                   }
                                 }}
                                 placeholder="جستجو (دستگاه، علت، تاریخ شمسی، >2)..."
-                                className="h-9 sm:h-8 w-full sm:w-56 rounded-lg border border-ink-200 bg-white pr-8 pl-12 text-xs outline-none transition sm:focus:w-72 focus:border-brand-500 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                                className="h-8 w-56 rounded-lg border border-ink-200 bg-white pr-8 pl-12 text-xs outline-none transition focus:w-72 focus:border-brand-500 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                               />
                               <div className="absolute left-1.5 top-1/2 flex -translate-y-1/2 items-center gap-1">
                                 {report.loading && <Loader2 className="h-3.5 w-3.5 animate-spin text-brand-500" />}

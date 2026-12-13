@@ -1,7 +1,9 @@
+from django.utils import timezone
 from rest_framework import serializers
 from .models import UserProfile, ActivityLog
 from .permissions import PERMISSIONS_CATALOG, ROLE_CHOICES, user_permissions
-from machines.jalali import to_jalali_full, weekday_fa
+from .services import parse_device_label
+from machines.jalali import to_jalali, to_jalali_full, weekday_fa
 
 
 class UserProfileSerializer(serializers.ModelSerializer):
@@ -65,15 +67,33 @@ class RoleMatrixSerializer(serializers.Serializer):
 
 class ActivityLogSerializer(serializers.ModelSerializer):
     username = serializers.CharField(source='user.username', read_only=True)
+    full_name = serializers.SerializerMethodField()
     role = serializers.SerializerMethodField()
     timestamp_jalali = serializers.SerializerMethodField()
+    date_jalali = serializers.SerializerMethodField()
+    time_tehran = serializers.SerializerMethodField()
+    weekday_fa = serializers.SerializerMethodField()
+    device_label = serializers.SerializerMethodField()
+    factory_name = serializers.CharField(source='factory.name', read_only=True)
 
     class Meta:
         model = ActivityLog
         fields = [
-            'id', 'username', 'role', 'action', 'model_name',
-            'object_repr', 'description', 'factory_name', 'ip', 'timestamp', 'timestamp_jalali',
+            'id', 'username', 'full_name', 'role', 'action', 'model_name',
+            'object_repr', 'description', 'factory_name', 'ip',
+            'user_agent', 'device_label', 'details',
+            'timestamp', 'timestamp_jalali', 'date_jalali', 'time_tehran', 'weekday_fa',
         ]
+
+    def _local_ts(self, obj):
+        if obj.timestamp is None:
+            return None
+        return timezone.localtime(obj.timestamp)
+
+    def get_full_name(self, obj):
+        if not obj.user:
+            return ''
+        return (obj.user.get_full_name() or '').strip()
 
     def get_role(self, obj):
         if obj.user and hasattr(obj.user, 'profile'):
@@ -81,8 +101,22 @@ class ActivityLogSerializer(serializers.ModelSerializer):
         return None
 
     def get_timestamp_jalali(self, obj):
-        if obj.timestamp is None:
+        lt = self._local_ts(obj)
+        if lt is None:
             return ''
-        return f'{to_jalali_full(obj.timestamp)} - {weekday_fa(obj.timestamp)} {obj.timestamp.strftime("%H:%M")}'
+        return f'{to_jalali_full(lt)} - {weekday_fa(lt)} {lt.strftime("%H:%M:%S")}'
 
-    factory_name = serializers.CharField(source='factory.name', read_only=True)
+    def get_date_jalali(self, obj):
+        lt = self._local_ts(obj)
+        return to_jalali(lt) if lt else ''
+
+    def get_time_tehran(self, obj):
+        lt = self._local_ts(obj)
+        return lt.strftime('%H:%M:%S') if lt else ''
+
+    def get_weekday_fa(self, obj):
+        lt = self._local_ts(obj)
+        return weekday_fa(lt) if lt else ''
+
+    def get_device_label(self, obj):
+        return parse_device_label(obj.user_agent or '')

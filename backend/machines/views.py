@@ -305,35 +305,100 @@ class DeviceLogViewSet(viewsets.ModelViewSet):
         return Response(serializer.data)
 
     def perform_create(self, serializer):
+        from .jalali import to_jalali
         obj = serializer.save()
+        d_fa = to_jalali(obj.date)
+        dev_txt = obj.device.name if obj.device else "کل خط"
+        desc = f"ثبت گزارش {obj.line.name} ({d_fa}) — دستگاه: {dev_txt} | کارکرد: {obj.runtime_hours}س | توقف: {obj.downtime_hours}س"
         log_activity(
             self.request.user,
             "create",
             "توقفات خط تولید",
-            f"{obj.line.name} - {obj.date}",
+            f"{obj.line.name} - {d_fa}",
             self.request,
+            description=desc,
             factory=obj.line.factory,
+            details={
+                "record_id": obj.id,
+                "date_jalali": d_fa,
+                "line": obj.line.name,
+                "shift": obj.shift.name if obj.shift else "—",
+                "device": dev_txt,
+                "runtime_hours": obj.runtime_hours,
+                "downtime_hours": obj.downtime_hours,
+            },
         )
 
     def perform_update(self, serializer):
+        from accounts.services import build_field_diff
+        from .jalali import to_jalali
+        inst = serializer.instance
+        before = {
+            "date": to_jalali(inst.date),
+            "line": inst.line.name if inst.line else "—",
+            "shift": inst.shift.name if inst.shift else "—",
+            "device": inst.device.name if inst.device else "کل خط",
+            "runtime_hours": inst.runtime_hours,
+            "downtime_hours": inst.downtime_hours,
+            "failure_cause": inst.failure_cause.title if inst.failure_cause else "—",
+            "feed_tonnage": inst.feed_tonnage,
+            "product_tonnage": inst.product_tonnage,
+        }
         obj = serializer.save()
+        after = {
+            "date": to_jalali(obj.date),
+            "line": obj.line.name if obj.line else "—",
+            "shift": obj.shift.name if obj.shift else "—",
+            "device": obj.device.name if obj.device else "کل خط",
+            "runtime_hours": obj.runtime_hours,
+            "downtime_hours": obj.downtime_hours,
+            "failure_cause": obj.failure_cause.title if obj.failure_cause else "—",
+            "feed_tonnage": obj.feed_tonnage,
+            "product_tonnage": obj.product_tonnage,
+        }
+        diff = build_field_diff(
+            before,
+            after,
+            labels={
+                "date": "تاریخ",
+                "line": "خط",
+                "shift": "شیفت",
+                "device": "دستگاه",
+                "runtime_hours": "ساعت کارکرد",
+                "downtime_hours": "ساعت توقف",
+                "failure_cause": "علت توقف",
+                "feed_tonnage": "خوراک (تن)",
+                "product_tonnage": "محصول (تن)",
+            },
+        )
+        d_fa = to_jalali(obj.date)
+        changed = "، ".join(c["field"] for c in diff[:5])
+        desc = f"ویرایش توقف {obj.line.name} ({d_fa})" + (f" — تغییرات: {changed}" if changed else "")
         log_activity(
             self.request.user,
             "update",
             "توقفات خط تولید",
-            f"{obj.line.name} - {obj.date}",
+            f"{obj.line.name} - {d_fa}",
             self.request,
+            description=desc,
             factory=obj.line.factory,
+            details={"record_id": obj.id, "date_jalali": d_fa, "changes": diff},
         )
 
     def perform_destroy(self, instance):
+        from .jalali import to_jalali
+        d_fa = to_jalali(instance.date)
+        dev_txt = instance.device.name if instance.device else "کل خط"
+        desc = f"حذف رکورد توقف {instance.line.name} ({d_fa}) — دستگاه: {dev_txt} | توقف: {instance.downtime_hours}س"
         log_activity(
             self.request.user,
             "delete",
             "توقفات خط تولید",
-            f"{instance.line.name} - {instance.date}",
+            f"{instance.line.name} - {d_fa}",
             self.request,
+            description=desc,
             factory=instance.line.factory,
+            details={"record_id": instance.id, "date_jalali": d_fa, "device": dev_txt},
         )
         instance.delete()
 
@@ -1624,7 +1689,13 @@ class FactoryTabRecordViewSet(viewsets.ModelViewSet):
                     "رکورد تب (گروهی)",
                     f"{tab.name} — {len(created)} رکورد",
                     request,
+                    description=f"ثبت گروهی {len(created)} رکورد در تب «{tab.name}» (ناموفق: {len(rows) - len(created)})",
                     factory=tab.factory,
+                    details={
+                        "tab": tab.name,
+                        "created_count": len(created),
+                        "failed_count": len(rows) - len(created),
+                    },
                 )
 
         created_count = len(to_create)
@@ -1756,7 +1827,13 @@ class FactoryTabRecordViewSet(viewsets.ModelViewSet):
                     "بروزرسانی خروجی رکوردها",
                     f"{tab.name} — {len(to_update)} رکورد",
                     request,
+                    description=f"محاسبه و بروزرسانی مجدد خروجی {len(to_update)} رکورد در تب «{tab.name}»",
                     factory=tab.factory,
+                    details={
+                        "tab": tab.name,
+                        "updated_count": len(to_update),
+                        "failed_count": len(errors),
+                    },
                 )
 
         return Response(
@@ -1788,15 +1865,52 @@ class FactoryTabRecordViewSet(viewsets.ModelViewSet):
             note=request.data.get("note", ""),
             created_by=request.user if hasattr(request, "user") else None,
         )
+        from .jalali import to_jalali
+        d1_fa = to_jalali(date_from)
+        d2_fa = to_jalali(date_to)
+        date_txt = d1_fa if d1_fa == d2_fa else f"{d1_fa} تا {d2_fa}"
+        in_labels = {inp.key: inp.name for inp in tab.inputs.all()}
+        preview_pairs = [
+            f"{in_labels.get(k, k)}: {v}"
+            for k, v in list((inputs or {}).items())[:4]
+            if v not in (None, "")
+        ]
+        meta_parts = [p for p in [line.name if line else "", contractor.name if contractor else "", f"ساعت {hour.strftime('%H:%M')}" if hour else ""] if p]
+        desc = f"ثبت رکورد #{obj.id} در «{tab.name}» ({date_txt})"
+        if meta_parts:
+            desc += " · " + " / ".join(meta_parts)
+        if preview_pairs:
+            desc += " — " + "، ".join(preview_pairs)
         log_activity(
             request.user, "create", "رکورد تب",
-            f"{tab.name} - {date_from} تا {date_to}",
-            request, factory=tab.factory,
+            f"{tab.name} — {date_txt}",
+            request,
+            description=desc,
+            factory=tab.factory,
+            details={
+                "record_id": obj.id,
+                "tab": tab.name,
+                "date_jalali": date_txt,
+                "line": line.name if line else None,
+                "contractor": contractor.name if contractor else None,
+                "inputs": {in_labels.get(k, k): v for k, v in (inputs or {}).items() if v not in (None, "")},
+            },
         )
         return Response(FactoryTabRecordSerializer(obj).data, status=status.HTTP_201_CREATED)
 
     def update(self, request, *args, **kwargs):
+        from accounts.services import build_field_diff
+        from .jalali import to_jalali
         instance = self.get_object()
+        old_inputs = dict(instance.inputs or {})
+        old_meta = {
+            "__date_from": to_jalali(instance.date_from),
+            "__date_to": to_jalali(instance.date_to),
+            "__line": instance.line.name if instance.line else "—",
+            "__contractor": instance.contractor.name if instance.contractor else "—",
+            "__hour": instance.hour.strftime("%H:%M") if instance.hour else "—",
+            "__note": instance.note or "",
+        }
         try:
             (tab, line, contractor, date_from, date_to, hour, inputs, outputs,
              linked_records) = self._make_record(request, action="edit")
@@ -1814,10 +1928,47 @@ class FactoryTabRecordViewSet(viewsets.ModelViewSet):
         if request.data.get("note") is not None:
             instance.note = request.data.get("note", "")
         instance.save()
+
+        in_labels = {inp.key: inp.name for inp in tab.inputs.all()}
+        labels = {
+            "__date_from": "از تاریخ",
+            "__date_to": "تا تاریخ",
+            "__line": "خط",
+            "__contractor": "پیمانکار",
+            "__hour": "ساعت",
+            "__note": "یادداشت",
+            **in_labels,
+        }
+        new_meta = {
+            "__date_from": to_jalali(date_from),
+            "__date_to": to_jalali(date_to),
+            "__line": line.name if line else "—",
+            "__contractor": contractor.name if contractor else "—",
+            "__hour": hour.strftime("%H:%M") if hour else "—",
+            "__note": instance.note or "",
+        }
+        diff = build_field_diff({**old_meta, **old_inputs}, {**new_meta, **(inputs or {})}, labels=labels)
+        d1_fa = to_jalali(date_from)
+        d2_fa = to_jalali(date_to)
+        date_txt = d1_fa if d1_fa == d2_fa else f"{d1_fa} تا {d2_fa}"
+        changed_summary = "، ".join(f"{c['field']}: {c['old']} ← {c['new']}" for c in diff[:3])
+        desc = f"ویرایش رکورد #{instance.id} در «{tab.name}» ({date_txt})"
+        if changed_summary:
+            desc += f" — {changed_summary}"
+            if len(diff) > 3:
+                desc += f" و {len(diff) - 3} مورد دیگر"
         log_activity(
             request.user, "update", "رکورد تب",
-            f"{tab.name} - {date_from} تا {date_to}",
-            request, factory=tab.factory,
+            f"{tab.name} — {date_txt}",
+            request,
+            description=desc,
+            factory=tab.factory,
+            details={
+                "record_id": instance.id,
+                "tab": tab.name,
+                "date_jalali": date_txt,
+                "changes": diff,
+            },
         )
         return Response(FactoryTabRecordSerializer(instance).data)
 
@@ -1825,10 +1976,24 @@ class FactoryTabRecordViewSet(viewsets.ModelViewSet):
         return self.update(request, *args, **kwargs)
 
     def perform_destroy(self, instance):
+        from .jalali import to_jalali
+        d_fa = to_jalali(instance.date_from)
+        in_labels = {inp.key: inp.name for inp in instance.tab.inputs.all()}
+        desc = f"حذف رکورد #{instance.id} از تب «{instance.tab.name}» ({d_fa})"
+        if instance.line:
+            desc += f" · خط: {instance.line.name}"
         log_activity(
             self.request.user, "delete", "رکورد تب",
-            f"{instance.tab.name} - {instance.date_from}",
-            self.request, factory=instance.tab.factory,
+            f"{instance.tab.name} — {d_fa}",
+            self.request,
+            description=desc,
+            factory=instance.tab.factory,
+            details={
+                "record_id": instance.id,
+                "tab": instance.tab.name,
+                "date_jalali": d_fa,
+                "inputs": {in_labels.get(k, k): v for k, v in (instance.inputs or {}).items() if v not in (None, "")},
+            },
         )
         instance.delete()
 
@@ -2103,7 +2268,7 @@ def factory_tab_report_widgets_view(request, report_id):
         )
         serializer.is_valid(raise_exception=True)
         try:
-            serializer.save(report=report)
+            obj = serializer.save(report=report)
         except Exception as e:  # noqa: BLE001
             from django.core.exceptions import ValidationError as _DVE
             from rest_framework.exceptions import ValidationError as _RVE
@@ -2111,6 +2276,17 @@ def factory_tab_report_widgets_view(request, report_id):
             if isinstance(e, (_DVE, _RVE)):
                 return _error(e)
             raise
+        fac = report.factory or (report.tab.factory if report.tab_id else None)
+        log_activity(
+            request.user,
+            "create",
+            "ویجت گزارش",
+            f"{report.name} › {obj.title}",
+            request,
+            description=f"ساخت ویجت «{obj.title}» (نوع: {obj.widget_type}) در گزارش «{report.name}»",
+            factory=fac,
+            details={"widget_id": obj.id, "widget_type": obj.widget_type, "report": report.name},
+        )
         return Response(serializer.data, status=status.HTTP_201_CREATED)
     return Response(
         FactoryTabWidgetSerializer(
@@ -2126,15 +2302,31 @@ def factory_tab_report_widget_detail_view(request, report_id, pk):
     item = FactoryTabWidget.objects.filter(report=report, pk=pk).first()
     if item is None:
         raise Http404
+    fac = report.factory or (report.tab.factory if report.tab_id else None)
     if request.method == "DELETE":
+        title = item.title
+        wtype = item.widget_type
+        wid = item.id
         item.delete()
+        log_activity(
+            request.user,
+            "delete",
+            "ویجت گزارش",
+            f"{report.name} › {title}",
+            request,
+            description=f"حذف ویجت «{title}» ({wtype}) از گزارش «{report.name}»",
+            factory=fac,
+            details={"widget_id": wid, "widget_type": wtype, "report": report.name},
+        )
         return Response({"detail": "حذف شد."})
+    old_title = item.title
+    old_order = item.order
     serializer = FactoryTabWidgetSerializer(
         item, data=request.data, partial=True, context={"report": report}
     )
     serializer.is_valid(raise_exception=True)
     try:
-        serializer.save()
+        obj = serializer.save()
     except Exception as e:  # noqa: BLE001
         from django.core.exceptions import ValidationError as _DVE
         from rest_framework.exceptions import ValidationError as _RVE
@@ -2142,6 +2334,23 @@ def factory_tab_report_widget_detail_view(request, report_id, pk):
         if isinstance(e, (_DVE, _RVE)):
             return _error(e)
         raise
+    changes = []
+    if old_title != obj.title:
+        changes.append({"field": "عنوان ویجت", "old": old_title, "new": obj.title})
+    if old_order != obj.order:
+        changes.append({"field": "ترتیب نمایش", "old": old_order, "new": obj.order})
+    if "config" in (request.data or {}):
+        changes.append({"field": "تنظیمات ویجت", "old": "قبلی", "new": "به‌روزرسانی شد"})
+    log_activity(
+        request.user,
+        "update",
+        "ویجت گزارش",
+        f"{report.name} › {obj.title}",
+        request,
+        description=f"ویرایش ویجت «{obj.title}» در گزارش «{report.name}»",
+        factory=fac,
+        details={"widget_id": obj.id, "widget_type": obj.widget_type, "report": report.name, "changes": changes},
+    )
     return Response(serializer.data)
 
 @api_view(["GET"])
@@ -2323,8 +2532,13 @@ class FactoryDashboardItemViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         qs = FactoryDashboardItem.objects.select_related(
-            "factory", "report", "report__tab", "report__tab__parent", "widget"
-        ).prefetch_related("target_users")
+            "factory", "report", "report__factory", "report__tab", "report__tab__parent", "widget"
+        ).prefetch_related(
+            "target_users",
+            "report__widgets",
+            "report__tab__inputs",
+            "report__tab__outputs",
+        )
 
         user = self.request.user
         factory = get_user_factory(user)
@@ -2366,8 +2580,7 @@ class FactoryDashboardItemViewSet(viewsets.ModelViewSet):
         return Response(serializer.data)
 
     @staticmethod
-    def _build_item_run_payload(item, item_data=None, report_cache=None, tab_cache=None):
-        import copy
+    def _build_item_run_payload(item, item_data=None, report_cache=None, tab_cache=None, needed_widgets_by_key=None):
         from .serializers import FactoryTabBriefSerializer
         from .tab_reports import REPORT_MAX_RECORDS, WIDGET_TYPES, run_downtime_report, run_report
 
@@ -2382,15 +2595,21 @@ class FactoryDashboardItemViewSet(viewsets.ModelViewSet):
         cache_key = (report.id, date_from or "", date_to or "")
         if report_cache is not None and cache_key in report_cache:
             base_payload, tab_data = report_cache[cache_key]
-            payload = copy.deepcopy(base_payload)
         else:
+            only_wids = None
+            if needed_widgets_by_key is not None and cache_key in needed_widgets_by_key:
+                only_wids = needed_widgets_by_key[cache_key]
+            elif item.widget_id:
+                only_wids = {item.widget_id}
             if report.scope == "downtime":
-                base_payload = run_downtime_report(report.factory, report, DeviceLog.objects.all(), params)
+                base_payload = run_downtime_report(
+                    report.factory, report, DeviceLog.objects.all(), params, only_widget_ids=only_wids
+                )
                 tab_data = None
             else:
                 tab = report.tab
                 base_qs = FactoryTabRecord.objects.filter(tab=tab)
-                base_payload = run_report(tab, report, base_qs, params)
+                base_payload = run_report(tab, report, base_qs, params, only_widget_ids=only_wids)
                 if tab_cache is not None and tab.id in tab_cache:
                     tab_data = tab_cache[tab.id]
                 else:
@@ -2399,24 +2618,30 @@ class FactoryDashboardItemViewSet(viewsets.ModelViewSet):
                         tab_cache[tab.id] = tab_data
             if report_cache is not None:
                 report_cache[cache_key] = (base_payload, tab_data)
-            payload = copy.deepcopy(base_payload)
 
-        widgets = payload.get("widgets") or []
+        src_widgets = base_payload.get("widgets") or []
         if item.widget_id:
-            widgets = [w for w in widgets if w.get("id") == item.widget_id]
-        for w in widgets:
+            src_widgets = [w for w in src_widgets if w.get("id") == item.widget_id]
+        widgets = []
+        for w in src_widgets:
+            w_copy = dict(w)
             if item.title:
-                w["title"] = item.title
+                w_copy["title"] = item.title
             layout = dict(w.get("layout") or {})
             layout["col_span"] = item.col_span or "full"
-            w["layout"] = layout
-        payload["widgets"] = widgets
-        payload["meta"] = {
-            "engine": "tab_reports/1",
-            "date_from": date_from,
-            "date_to": date_to,
-            "max_records": REPORT_MAX_RECORDS,
-            "widget_types": sorted(WIDGET_TYPES),
+            w_copy["layout"] = layout
+            widgets.append(w_copy)
+
+        payload = {
+            **base_payload,
+            "widgets": widgets,
+            "meta": {
+                "engine": "tab_reports/1",
+                "date_from": date_from,
+                "date_to": date_to,
+                "max_records": REPORT_MAX_RECORDS,
+                "widget_types": sorted(WIDGET_TYPES),
+            },
         }
         return {
             "item": item_data if item_data is not None else FactoryDashboardItemSerializer(item).data,
@@ -2434,6 +2659,18 @@ class FactoryDashboardItemViewSet(viewsets.ModelViewSet):
         """اجرای دسته‌ای همه کارت‌های داشبورد در یک درخواست با اشتراک‌گذاری نتیجه گزارش‌های هم‌منبع."""
         items = self._visible_items_for_user(self.filter_queryset(self.get_queryset()))
         serialized_items = FactoryDashboardItemSerializer(items, many=True).data
+        # جمع‌آوری دقیق ویجت‌های موردنیاز هر کلید کش برای جلوگیری از اجرای ویجت‌های استفاده نشده
+        needed_widgets_by_key = {}
+        for item in items:
+            date_from, date_to = _resolve_dashboard_dates(item)
+            ck = (item.report_id, date_from or "", date_to or "")
+            if item.widget_id is None:
+                needed_widgets_by_key[ck] = None  # کل گزارش لازم است
+            elif ck not in needed_widgets_by_key:
+                needed_widgets_by_key[ck] = {item.widget_id}
+            elif needed_widgets_by_key[ck] is not None:
+                needed_widgets_by_key[ck].add(item.widget_id)
+
         report_cache = {}
         tab_cache = {}
         runs = {}
@@ -2444,6 +2681,7 @@ class FactoryDashboardItemViewSet(viewsets.ModelViewSet):
                     item_data=item_data,
                     report_cache=report_cache,
                     tab_cache=tab_cache,
+                    needed_widgets_by_key=needed_widgets_by_key,
                 )
             except Exception:  # noqa: BLE001
                 continue

@@ -1,13 +1,11 @@
-import { Component, lazy, Suspense, useState, type ErrorInfo, type ReactNode } from 'react'
+import { Component, lazy, Suspense, type ErrorInfo, type ReactNode } from 'react'
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom'
-import { AnimatePresence, motion } from 'framer-motion'
 import { AuthProvider, useAuth } from './store/AuthContext'
 import { FactoryProvider } from './store/FactoryContext'
 import { ToastProvider } from './components/ui/Toast'
 import { ThemeProvider } from './components/ui/Theme'
 import { PageLoader } from './components/ui/States'
 import { GlobalMiningRequestLoader } from './components/ui/MiningLoader'
-import Sidebar from './components/layout/Sidebar'
 import Topbar from './components/layout/Topbar'
 import MobileBottomNav from './components/layout/MobileBottomNav'
 import Login from './components/layout/Login'
@@ -24,16 +22,7 @@ const UsersPage = lazy(() => import('./pages/UsersPage'))
 const ActivityLog = lazy(() => import('./pages/ActivityLog'))
 
 function Page({ children }: { children: ReactNode }) {
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 12 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: -8 }}
-      transition={{ duration: 0.2, ease: 'easeOut' }}
-    >
-      {children}
-    </motion.div>
-  )
+  return <div className="animate-fade-in">{children}</div>
 }
 
 class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
@@ -67,7 +56,6 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | 
 function AppInner() {
   const { user, loading } = useAuth()
   const location = useLocation()
-  const [sidebarOpen, setSidebarOpen] = useState(false)
 
   if (loading) return <PageLoader />
   if (!user) return <Login />
@@ -75,32 +63,29 @@ function AppInner() {
   return (
     <FactoryProvider>
       <div className="flex h-screen flex-col overflow-hidden bg-topo">
-        <Sidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
-        <Topbar onMenuClick={() => setSidebarOpen(true)} />
+        <Topbar />
         <main className="flex flex-1 flex-col overflow-y-auto pb-16 lg:pb-0">
-          <div className="mx-auto w-full max-w-7xl flex-1 px-3 py-4 sm:px-6 sm:py-6">
-            <AnimatePresence>
-              <Suspense fallback={<PageLoader />}>
-                <Routes location={location} key={location.pathname}>
-                  <Route path="/" element={<Page><Dashboard /></Page>} />
-                  <Route path="/lines" element={<Page><Lines /></Page>} />
-                  <Route path="/logs" element={<Page><Logs /></Page>} />
-                  <Route path="/parent-tabs/:parentId" element={<Page><ParentTabHub /></Page>} />
-                  <Route path="/factory-tabs/:tabId" element={<Page><FactoryTabs /></Page>} />
-                  <Route path="/reports" element={<Page><Reports /></Page>} />
-                  <Route path="/settings" element={<Page><Settings /></Page>} />
-                  <Route path="/users" element={<Page><UsersPage /></Page>} />
-                  <Route path="/activity" element={<Page><ActivityLog /></Page>} />
-                  <Route path="*" element={<Navigate to="/" replace />} />
-                </Routes>
-              </Suspense>
-            </AnimatePresence>
+          <div className="mx-auto w-full max-w-7xl flex-1 px-4 py-5 sm:px-6 sm:py-6">
+            <Suspense fallback={<PageLoader />}>
+              <Routes location={location} key={location.pathname}>
+                <Route path="/" element={<Page><Dashboard /></Page>} />
+                <Route path="/lines" element={<Page><Lines /></Page>} />
+                <Route path="/logs" element={<Page><Logs /></Page>} />
+                <Route path="/parent-tabs/:parentId" element={<Page><ParentTabHub /></Page>} />
+                <Route path="/factory-tabs/:tabId" element={<Page><FactoryTabs /></Page>} />
+                <Route path="/reports" element={<Page><Reports /></Page>} />
+                <Route path="/settings" element={<Page><Settings /></Page>} />
+                <Route path="/users" element={<Page><UsersPage /></Page>} />
+                <Route path="/activity" element={<Page><ActivityLog /></Page>} />
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Routes>
+            </Suspense>
           </div>
           <footer className="border-t border-[#e4ddd2]/80 bg-white/50 px-4 py-3 text-center text-[11px] font-medium text-ink-500 dark:border-slate-800 dark:bg-slate-900/40 dark:text-slate-400">
             {COPYRIGHT_TEXT}
           </footer>
         </main>
-        <MobileBottomNav onMenuClick={() => setSidebarOpen(true)} />
+        <MobileBottomNav />
       </div>
     </FactoryProvider>
   )

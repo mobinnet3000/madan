@@ -870,6 +870,189 @@ class FilteredListAndFlowsheetWidgetTests(FactoryFixtureMixin, TestCase):
         self.assertEqual(unlimited.status_code, 200, unlimited.content)
         self.assertEqual(len(unlimited.data["data"]["cards"]), 15)
 
+    def test_cross_widget_charts_power_bi_modes(self):
+        _, report_id, _ = self._setup_downtime_tab()
+        # رکوردهای _setup_downtime_tab: فکی (stop=6, useful=18) و هیدروکن (stop=4+2=6, useful=20+22=42)
+
+        kpi1 = self.client.post(
+            f"/api/factory-tab-reports/{report_id}/widgets/",
+            {
+                "widget_type": "kpi",
+                "title": "شاخص توقف",
+                "order": 10,
+                "config": {
+                    "cards": [
+                        {"key": "k_stop", "kind": "stat", "label": "کل توقف", "field": "in.stop_hours", "stat": "sum"}
+                    ]
+                },
+            },
+            format="json",
+        )
+        self.assertEqual(kpi1.status_code, 201, kpi1.content)
+        kpi1_id = kpi1.data["id"]
+
+        kpi2 = self.client.post(
+            f"/api/factory-tab-reports/{report_id}/widgets/",
+            {
+                "widget_type": "kpi",
+                "title": "شاخص کارکرد",
+                "order": 11,
+                "config": {
+                    "cards": [
+                        {"key": "k_use", "kind": "stat", "label": "کل کارکرد مفید", "field": "in.useful_hours", "stat": "sum"}
+                    ]
+                },
+            },
+            format="json",
+        )
+        self.assertEqual(kpi2.status_code, 201, kpi2.content)
+        kpi2_id = kpi2.data["id"]
+
+        grp_tbl = self.client.post(
+            f"/api/factory-tab-reports/{report_id}/widgets/",
+            {
+                "widget_type": "group_table",
+                "title": "جدول به تفکیک دستگاه",
+                "order": 12,
+                "config": {
+                    "group_by": "field_value",
+                    "field": "in.device",
+                    "fields": ["in.stop_hours", "in.useful_hours"],
+                    "stats": ["sum"],
+                    "sort": "label_asc",
+                },
+            },
+            format="json",
+        )
+        self.assertEqual(grp_tbl.status_code, 201, grp_tbl.content)
+        grp_id = grp_tbl.data["id"]
+
+        flist = self.client.post(
+            f"/api/factory-tab-reports/{report_id}/widgets/",
+            {
+                "widget_type": "filtered_list",
+                "title": "فقط هیدروکن",
+                "order": 13,
+                "config": {
+                    "columns": ["meta.date", "in.device", "in.stop_hours"],
+                    "rules": [{"field": "in.device", "op": "eq", "value": "هیدروکن"}],
+                },
+            },
+            format="json",
+        )
+        self.assertEqual(flist.status_code, 201, flist.content)
+        flist_id = flist.data["id"]
+
+        c_kpi = self.client.post(
+            f"/api/factory-tab-reports/{report_id}/widgets/",
+            {
+                "widget_type": "chart",
+                "title": "مقایسه توقف و کارکرد از دو KPI",
+                "order": 0,
+                "config": {
+                    "chart": "donut",
+                    "source_mode": "widget_kpi",
+                    "widget_items": [
+                        {"widget_id": kpi1_id, "card_key": "k_stop", "label": "توقف", "color": "#c92127"},
+                        {"widget_id": kpi2_id, "card_key": "k_use", "label": "کارکرد", "color": "#10b981"},
+                    ],
+                },
+            },
+            format="json",
+        )
+        self.assertEqual(c_kpi.status_code, 201, c_kpi.content)
+
+        c_tbl = self.client.post(
+            f"/api/factory-tab-reports/{report_id}/widgets/",
+            {
+                "widget_type": "chart",
+                "title": "نمودار از جدول دستگاه‌ها",
+                "order": 1,
+                "config": {
+                    "chart": "composed",
+                    "source_mode": "widget_table",
+                    "source_widget_id": grp_id,
+                    "source_columns": [
+                        {"col_key": "in.stop_hours__sum", "label": "توقف", "kind": "bar"},
+                        {"col_key": "in.useful_hours__sum", "label": "کارکرد", "kind": "line"},
+                    ],
+                    "sort": "label_asc",
+                },
+            },
+            format="json",
+        )
+        self.assertEqual(c_tbl.status_code, 201, c_tbl.content)
+
+        c_fl = self.client.post(
+            f"/api/factory-tab-reports/{report_id}/widgets/",
+            {
+                "widget_type": "chart",
+                "title": "نمودار فقط هیدروکن",
+                "order": 2,
+                "config": {
+                    "chart": "bar",
+                    "source_mode": "widget_filtered",
+                    "source_widget_id": flist_id,
+                    "group_by": "field_value",
+                    "field": "in.device",
+                    "series": [{"field": "in.stop_hours", "stat": "sum", "label": "توقف هیدروکن"}],
+                },
+            },
+            format="json",
+        )
+        self.assertEqual(c_fl.status_code, 201, c_fl.content)
+
+        c_comb = self.client.post(
+            f"/api/factory-tab-reports/{report_id}/widgets/",
+            {
+                "widget_type": "chart",
+                "title": "ترکیب دو ویجت",
+                "order": 3,
+                "config": {
+                    "chart": "bar",
+                    "source_mode": "widget_combine",
+                    "combine_sources": [
+                        {"widget_id": grp_id, "col_key": "in.stop_hours__sum", "label": "توقف کل"},
+                        {"widget_id": c_fl.data["id"], "col_key": "s0", "label": "توقف فیلترشده"},
+                    ],
+                },
+            },
+            format="json",
+        )
+        self.assertEqual(c_comb.status_code, 201, c_comb.content)
+
+        run_res = self.client.get(f"/api/factory-tab-reports/{report_id}/run/")
+        self.assertEqual(run_res.status_code, 200, run_res.content)
+        by_title = {w["title"]: w for w in run_res.data["widgets"]}
+
+        # Visual order must still follow user `order` (0..3 first) even though execution ran deps (10..13) first
+        titles_in_order = [w["title"] for w in run_res.data["widgets"]]
+        self.assertEqual(
+            titles_in_order[:4],
+            ["مقایسه توقف و کارکرد از دو KPI", "نمودار از جدول دستگاه‌ها", "نمودار فقط هیدروکن", "ترکیب دو ویجت"],
+        )
+
+        kpi_pts = {p["label"]: p["value"] for p in by_title["مقایسه توقف و کارکرد از دو KPI"]["data"]["points"]}
+        self.assertAlmostEqual(kpi_pts["توقف"], 13.5)
+        self.assertAlmostEqual(kpi_pts["کارکرد"], 34.5)
+
+        tbl_pts = {p["label"]: p for p in by_title["نمودار از جدول دستگاه‌ها"]["data"]["points"]}
+        self.assertAlmostEqual(tbl_pts["هیدروکن"]["s0"], 6.0)
+        self.assertAlmostEqual(tbl_pts["هیدروکن"]["s1"], 18.0)
+
+        fl_pts = by_title["نمودار فقط هیدروکن"]["data"]["points"]
+        self.assertEqual(len(fl_pts), 1)
+        self.assertEqual(fl_pts[0]["label"], "هیدروکن")
+        self.assertAlmostEqual(fl_pts[0]["value"], 6.0)
+
+        comb_pts = {p["label"]: p for p in by_title["ترکیب دو ویجت"]["data"]["points"]}
+        self.assertAlmostEqual(comb_pts["هیدروکن"]["s0"], 6.0)
+        self.assertAlmostEqual(comb_pts["هیدروکن"]["s1"], 6.0)
+        self.assertAlmostEqual(comb_pts["فکی"]["s0"], 6.0)
+        self.assertAlmostEqual(comb_pts["فکی"]["s1"], 0.0)
+        self.assertAlmostEqual(comb_pts["سرند"]["s0"], 1.5)
+        self.assertAlmostEqual(comb_pts["سرند"]["s1"], 0.0)
+
 
 class DowntimeSearchAndReportTests(FactoryFixtureMixin, TestCase):
     def setUp(self):

@@ -1,11 +1,7 @@
-import { useMemo, useState } from 'react'
-import {
-  ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, Legend,
-  LineChart, Line, PieChart, Pie, Cell,
-} from 'recharts'
+import { lazy, memo, Suspense, useCallback, useMemo, useState } from 'react'
 import {
   AlertTriangle, Plus, LayoutDashboard, ChevronDown, FolderTree,
-  Grid2x2, List, Table as TableIcon,
+  Grid2x2, List, Table as TableIcon, Filter, X,
 } from 'lucide-react'
 import { formatNumber } from '../../utils'
 import type {
@@ -16,10 +12,22 @@ import type {
 } from '../../types'
 import { tabInputLabel } from '../../utils/outputLabels'
 import FilteredListWidget from './FilteredListWidget'
-import FlowsheetWidget from './FlowsheetWidget'
+import type { CrossFilterState } from './ChartWidgetView'
 
-const PALETTE = ['#0f2040', '#ea580c', '#059669', '#7c3aed', '#0284c7', '#dc2626', '#0891b2', '#65a30d']
-const PIE_COLORS = ['#0f2040', '#ea580c', '#059669', '#7c3aed', '#0284c7', '#dc2626', '#0891b2', '#65a30d', '#e11d48', '#a16207']
+const FlowsheetWidget = lazy(() => import('./FlowsheetWidget'))
+const ChartWidgetView = lazy(() => import('./ChartWidgetView'))
+
+function ChartSkeleton({ title }: { title: string }) {
+  return (
+    <div className="card p-4 space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <div className="text-sm font-bold text-ink-800 dark:text-slate-100">{title}</div>
+        <div className="h-6 w-28 animate-pulse rounded-lg bg-slate-200/70 dark:bg-slate-800" />
+      </div>
+      <div className="h-[260px] w-full animate-pulse rounded-xl bg-slate-100/80 dark:bg-slate-800/50" />
+    </div>
+  )
+}
 
 const cellVal = (v: unknown): string => {
   if (v === null || v === undefined || v === '') return '—'
@@ -87,6 +95,13 @@ export default function TabReportPanel({
     return sectionOrder.map((sec) => ({ section: sec, items: bySec.get(sec) ?? [] }))
   }, [run.widgets])
 
+  const [crossFilter, setCrossFilter] = useState<CrossFilterState | null>(null)
+  const handleToggleCrossFilter = useCallback((key: string, label: string, sourceTitle: string) => {
+    setCrossFilter((prev) =>
+      prev && (prev.key === key || prev.label === label) ? null : { key, label, sourceTitle },
+    )
+  }, [])
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -110,6 +125,27 @@ export default function TabReportPanel({
           </button>
         )}
       </div>
+
+      {crossFilter && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-brand-300 bg-brand-50/80 px-3.5 py-2 text-xs dark:border-brand-700 dark:bg-brand-950/40">
+          <div className="flex items-center gap-2 font-bold text-brand-900 dark:text-brand-200">
+            <Filter className="h-3.5 w-3.5 text-brand-600" />
+            <span>
+              فیلتر متقاطع فعال: «{crossFilter.label}»
+              <span className="mr-1.5 font-normal text-ink-500 dark:text-slate-400">
+                (انتخاب‌شده از {crossFilter.sourceTitle})
+              </span>
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setCrossFilter(null)}
+            className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-[11px] font-bold text-ink-700 shadow-sm hover:bg-slate-50 dark:bg-slate-900 dark:text-slate-200 cursor-pointer"
+          >
+            <X className="h-3.5 w-3.5" /> پاک کردن فیلتر
+          </button>
+        </div>
+      )}
 
       {run.widgets.length === 0 && (
         <div className="card p-8 text-center space-y-3 dark:border-slate-800">
@@ -141,7 +177,13 @@ export default function TabReportPanel({
           return (
             <div key="__ungrouped__" className="grid grid-cols-1 gap-4 lg:grid-cols-12">
               {grp.items.map((node) => (
-                <WidgetTreeNode key={node.widget.id} node={node} tab={tab} />
+                <WidgetTreeNode
+                  key={node.widget.id}
+                  node={node}
+                  tab={tab}
+                  crossFilter={crossFilter}
+                  onToggleCrossFilter={handleToggleCrossFilter}
+                />
               ))}
             </div>
           )
@@ -174,7 +216,13 @@ export default function TabReportPanel({
             {!isCollapsed && (
               <div className="mt-1 grid grid-cols-1 gap-4 lg:grid-cols-12">
                 {grp.items.map((node) => (
-                  <WidgetTreeNode key={node.widget.id} node={node} tab={tab} />
+                  <WidgetTreeNode
+                    key={node.widget.id}
+                    node={node}
+                    tab={tab}
+                    crossFilter={crossFilter}
+                    onToggleCrossFilter={handleToggleCrossFilter}
+                  />
                 ))}
               </div>
             )}
@@ -185,7 +233,17 @@ export default function TabReportPanel({
   )
 }
 
-function WidgetTreeNode({ node, tab }: { node: WidgetTreeItem; tab: FactoryTabBrief | null }) {
+const WidgetTreeNode = memo(function WidgetTreeNode({
+  node,
+  tab,
+  crossFilter,
+  onToggleCrossFilter,
+}: {
+  node: WidgetTreeItem
+  tab: FactoryTabBrief | null
+  crossFilter: CrossFilterState | null
+  onToggleCrossFilter: (key: string, label: string, sourceTitle: string) => void
+}) {
   const { widget, children } = node
   const [collapsed, setCollapsed] = useState(() => Boolean(widget.layout?.collapsed))
   const isCollapsible = Boolean(widget.layout?.collapsible)
@@ -203,20 +261,48 @@ function WidgetTreeNode({ node, tab }: { node: WidgetTreeItem; tab: FactoryTabBr
             <ChevronDown className={`h-4 w-4 transition ${collapsed ? '' : 'rotate-180'}`} />
           </button>
         )}
-        {!collapsed && <WidgetBlock widget={widget} tab={tab} />}
+        {!collapsed && (
+          <WidgetBlock
+            widget={widget}
+            tab={tab}
+            crossFilter={crossFilter}
+            onToggleCrossFilter={onToggleCrossFilter}
+          />
+        )}
       </div>
       {!collapsed && children.length > 0 && (
         <div className="mr-3 grid grid-cols-1 gap-3 border-r-2 border-brand-300/70 pr-3 dark:border-brand-800/70 lg:grid-cols-12">
           {children.map((ch) => (
-            <WidgetTreeNode key={ch.widget.id} node={ch} tab={tab} />
+            <WidgetTreeNode
+              key={ch.widget.id}
+              node={ch}
+              tab={tab}
+              crossFilter={crossFilter}
+              onToggleCrossFilter={onToggleCrossFilter}
+            />
           ))}
         </div>
       )}
     </div>
   )
-}
+})
 
-function WidgetBlock({ widget, tab }: { widget: ReportWidgetResult; tab: FactoryTabBrief | null }) {
+const WidgetBlock = memo(function WidgetBlock({
+  widget,
+  tab,
+  crossFilter,
+  onToggleCrossFilter,
+}: {
+  widget: ReportWidgetResult
+  tab: FactoryTabBrief | null
+  crossFilter: CrossFilterState | null
+  onToggleCrossFilter: (key: string, label: string, sourceTitle: string) => void
+}) {
+  const handleToggle = useCallback(
+    (k: string, l: string) => onToggleCrossFilter(k, l, widget.title),
+    [onToggleCrossFilter, widget.title],
+  )
+
   if (widget.error) {
     return (
       <div className="card p-4">
@@ -231,14 +317,41 @@ function WidgetBlock({ widget, tab }: { widget: ReportWidgetResult; tab: Factory
   if (!data) return null
   if (widget.type === 'kpi') return <KpiWidget title={widget.title} data={data} />
   if (widget.type === 'stat_table') return <StatTableWidget title={widget.title} data={data} tab={tab} />
-  if (widget.type === 'group_table') return <GroupTableWidget title={widget.title} data={data} tab={tab} />
-  if (widget.type === 'chart') return <ChartWidget title={widget.title} data={data} />
+  if (widget.type === 'group_table') {
+    return (
+      <GroupTableWidget
+        title={widget.title}
+        data={data}
+        tab={tab}
+        crossFilter={crossFilter}
+        onToggleCrossFilter={handleToggle}
+      />
+    )
+  }
+  if (widget.type === 'chart') {
+    return (
+      <Suspense fallback={<ChartSkeleton title={widget.title} />}>
+        <ChartWidgetView
+          title={widget.title}
+          data={data}
+          crossFilter={crossFilter}
+          onToggleCrossFilter={handleToggle}
+        />
+      </Suspense>
+    )
+  }
   if (widget.type === 'filtered_list') return <FilteredListWidget title={widget.title} data={data} />
-  if (widget.type === 'flowsheet') return <FlowsheetWidget title={widget.title} data={data} />
+  if (widget.type === 'flowsheet') {
+    return (
+      <Suspense fallback={<ChartSkeleton title={widget.title} />}>
+        <FlowsheetWidget title={widget.title} data={data} />
+      </Suspense>
+    )
+  }
   return null
-}
+})
 
-function KpiWidget({ title, data }: { title: string; data: ReportWidgetData }) {
+const KpiWidget = memo(function KpiWidget({ title, data }: { title: string; data: ReportWidgetData }) {
   const allCards = data.cards ?? []
   const visibleCards = useMemo(() => allCards.filter((c) => !c.hidden), [allCards])
   const defaultMode = data.display?.layout_mode ?? 'grid'
@@ -465,9 +578,9 @@ function KpiWidget({ title, data }: { title: string; data: ReportWidgetData }) {
       )}
     </div>
   )
-}
+})
 
-function StatTableWidget({ title, data, tab }: { title: string; data: ReportWidgetData; tab: FactoryTabBrief | null }) {
+const StatTableWidget = memo(function StatTableWidget({ title, data, tab }: { title: string; data: ReportWidgetData; tab: FactoryTabBrief | null }) {
   const cols = data.columns ?? []
   const rows = data.rows ?? []
   return (
@@ -497,9 +610,21 @@ function StatTableWidget({ title, data, tab }: { title: string; data: ReportWidg
       </div>
     </div>
   )
-}
+})
 
-function GroupTableWidget({ title, data, tab }: { title: string; data: ReportWidgetData; tab: FactoryTabBrief | null }) {
+const GroupTableWidget = memo(function GroupTableWidget({
+  title,
+  data,
+  tab,
+  crossFilter = null,
+  onToggleCrossFilter,
+}: {
+  title: string
+  data: ReportWidgetData
+  tab: FactoryTabBrief | null
+  crossFilter?: CrossFilterState | null
+  onToggleCrossFilter?: (key: string, label: string) => void
+}) {
   const cols = data.columns ?? []
   const rows = data.rows ?? []
   const total = data.total
@@ -518,15 +643,30 @@ function GroupTableWidget({ title, data, tab }: { title: string; data: ReportWid
             </tr>
           </thead>
           <tbody className="divide-y divide-ink-100 dark:divide-slate-700">
-            {rows.map((r, i) => (
-              <tr key={i} className="transition hover:bg-ink-50/50 dark:hover:bg-slate-800/50">
-                <td className="px-4 py-2.5 font-medium text-ink-700 dark:text-slate-200">{String(r.label ?? '—')}</td>
-                <td className="px-4 py-2.5 dark:text-slate-300">{cellVal(r.count)}</td>
-                {cols.filter((c) => c !== 'label' && c !== 'count').map((c) => (
-                  <td key={c} className="px-4 py-2.5 dark:text-slate-300">{cellVal(r[c])}</td>
-                ))}
-              </tr>
-            ))}
+            {rows.map((r, i) => {
+              const rKey = String(r.key ?? r.label ?? '')
+              const rLbl = String(r.label ?? '—')
+              const matched = !crossFilter || rKey === crossFilter.key || rLbl === crossFilter.label
+              return (
+                <tr
+                  key={i}
+                  onClick={() => onToggleCrossFilter?.(rKey, rLbl)}
+                  className={`cursor-pointer transition ${
+                    crossFilter && matched
+                      ? 'bg-brand-50/80 font-bold dark:bg-brand-950/35'
+                      : crossFilter && !matched
+                        ? 'opacity-40 hover:opacity-80'
+                        : 'hover:bg-ink-50/50 dark:hover:bg-slate-800/50'
+                  }`}
+                >
+                  <td className="px-4 py-2.5 font-medium text-ink-700 dark:text-slate-200">{rLbl}</td>
+                  <td className="px-4 py-2.5 dark:text-slate-300">{cellVal(r.count)}</td>
+                  {cols.filter((c) => c !== 'label' && c !== 'count').map((c) => (
+                    <td key={c} className="px-4 py-2.5 dark:text-slate-300">{cellVal(r[c])}</td>
+                  ))}
+                </tr>
+              )
+            })}
             {total && (
               <tr className="bg-ink-50/70 font-bold dark:bg-slate-800/70">
                 <td className="px-4 py-2.5 text-ink-800 dark:text-slate-100">{String(total.label ?? 'جمع کل')}</td>
@@ -541,62 +681,7 @@ function GroupTableWidget({ title, data, tab }: { title: string; data: ReportWid
       </div>
     </div>
   )
-}
-
-function ChartWidget({ title, data }: { title: string; data: ReportWidgetData }) {
-  const points = (data.points ?? []).map((p) => ({
-    name: truncate(String(p.label ?? p.x ?? ''), 14),
-    fullName: String(p.label ?? p.x ?? ''),
-    value: typeof p.value === 'number' ? p.value : 0,
-  }))
-  if (!points.length) {
-    return (
-      <div className="card p-4">
-        <div className="mb-2 text-sm font-bold text-ink-700 dark:text-slate-200">{title}</div>
-        <div className="text-sm text-ink-400">داده‌ای برای نمودار نیست.</div>
-      </div>
-    )
-  }
-  return (
-    <div className="card p-4">
-      <div className="mb-1 text-sm font-bold text-ink-700 dark:text-slate-200">{title}</div>
-      <div className="mb-2 text-xs text-ink-400">{data.value_label ?? ''}</div>
-      <div style={{ height: 260 }}>
-        <ResponsiveContainer width="100%" height="100%">
-          {data.chart === 'pie' ? (
-            <PieChart>
-              <Pie data={points} dataKey="value" nameKey="fullName" innerRadius={48} outerRadius={88}>
-                {points.map((_, i) => <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />)}
-              </Pie>
-              <Tooltip formatter={(v: unknown) => formatNumber(Number(v))} />
-              <Legend />
-            </PieChart>
-          ) : data.chart === 'line' ? (
-            <LineChart data={points}>
-              <CartesianGrid strokeDasharray="3 3" />
-              <XAxis dataKey="name" tick={{ fontSize: 11 }} interval="preserveStartEnd" />
-              <YAxis tick={{ fontSize: 11 }} width={48} />
-              <Tooltip labelFormatter={(_, p) => p?.[0]?.payload?.fullName ?? ''} formatter={(v: unknown) => formatNumber(Number(v))} />
-              <Legend />
-              <Line type="monotone" dataKey="value" stroke="#ea580c" strokeWidth={2} dot={false} name={data.value_label ?? 'مقدار'} />
-            </LineChart>
-          ) : (
-            <BarChart data={points}>
-              <CartesianGrid strokeDasharray="3 3" />
-              <XAxis dataKey="name" tick={{ fontSize: 11 }} interval="preserveStartEnd" />
-              <YAxis tick={{ fontSize: 11 }} width={48} />
-              <Tooltip labelFormatter={(_, p) => p?.[0]?.payload?.fullName ?? ''} formatter={(v: unknown) => formatNumber(Number(v))} />
-              <Legend />
-              <Bar dataKey="value" fill={PALETTE[0]} name={data.value_label ?? 'مقدار'}>
-                {points.map((_, i) => <Cell key={i} fill={PALETTE[i % PALETTE.length]} />)}
-              </Bar>
-            </BarChart>
-          )}
-        </ResponsiveContainer>
-      </div>
-    </div>
-  )
-}
+})
 
 function statLabel(s: string): string {
   return { sum: 'جمع کل', avg: 'میانگین', min: 'کمینه', max: 'بیشینه', count: 'تعداد مقدار' }[s] ?? s
@@ -616,8 +701,4 @@ function aggColLabel(col: string, tab: FactoryTabBrief | null): string {
   const ref = col.slice(0, idx)
   const stat = col.slice(idx + 2)
   return `${fieldLabel(ref, ref, tab)} (${statLabel(stat)})`
-}
-
-function truncate(s: string, n: number): string {
-  return s.length > n ? `${s.slice(0, n)}…` : s
 }

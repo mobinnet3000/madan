@@ -162,3 +162,50 @@ class RBACPermissionsTests(TestCase):
             mgr_client.patch(f"/api/factory-tabs/{t2.id}/", {"name": "مالی جدید"}, format="json").status_code,
             403,
         )
+
+    def test_activity_log_tehran_timezone_ip_device_and_details(self):
+        from datetime import datetime, timezone as dt_tz
+        from .models import ActivityLog
+        from .services import log_activity
+
+        # ساخت یک لاگ با زمان UTC مشخص (21:00 UTC = 00:30 روز بعد به وقت تهران +03:30)
+        entry = ActivityLog.objects.create(
+            user=self.admin,
+            action="update",
+            model_name="رکورد تب",
+            object_repr="تست زمان",
+            description="تغییر مقدار خوراک",
+            ip="185.120.44.10",
+            user_agent="Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Safari/604.1",
+            details={"changes": [{"field": "تناژ", "old": 100, "new": 125}]},
+        )
+        ActivityLog.objects.filter(pk=entry.pk).update(
+            timestamp=datetime(2026, 6, 10, 21, 0, 15, tzinfo=dt_tz.utc)
+        )
+
+        res = self.client.get("/api/activity-logs/?search=خوراک")
+        self.assertEqual(res.status_code, 200, res.content)
+        rows = res.data["results"]
+        self.assertEqual(len(rows), 1)
+        row = rows[0]
+        # 21:00:15 UTC + 03:30 = 00:30:15 روز بعد به وقت تهران
+        self.assertEqual(row["time_tehran"], "00:30:15")
+        self.assertEqual(row["date_jalali"], "1405/03/21")
+        self.assertIn("00:30:15", row["timestamp_jalali"])
+        self.assertEqual(row["device_label"], "Safari · iPhone")
+        self.assertEqual(row["ip"], "185.120.44.10")
+        self.assertEqual(row["details"]["changes"][0]["new"], 125)
+
+        # بررسی استخراج آی‌پی واقعی پشت پروکسی و جزئیات ویرایش کاربر
+        upd = self.client.patch(
+            f"/api/users/{self.operator.profile.id}/",
+            {"first_name": "علی"},
+            format="json",
+            HTTP_X_FORWARDED_FOR="5.120.10.2, 10.0.0.1",
+            HTTP_USER_AGENT="Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0.0.0",
+        )
+        self.assertEqual(upd.status_code, 200, upd.content)
+        latest = ActivityLog.objects.filter(model_name="کاربر", action="update").first()
+        self.assertIsNotNone(latest)
+        self.assertEqual(latest.ip, "5.120.10.2")
+        self.assertIn("علی", str(latest.details.get("changes")))

@@ -45,11 +45,14 @@ export const deleteDashboardItem = (id: number) =>
 export const runDashboardItem = (id: number) =>
   api.get<FactoryDashboardItemRun>(`/dashboard-items/${id}/run/`).then((r) => r.data)
 
-export const runAllDashboardItems = (filters: { factory?: number; manage?: number } = {}) =>
+export const runAllDashboardItems = (
+  filters: { factory?: number; manage?: number } = {},
+  signal?: AbortSignal,
+) =>
   api
     .get<{ items: FactoryDashboardItem[]; runs: Record<string, FactoryDashboardItemRun> }>(
       '/dashboard-items/run-all/',
-      { params: filters },
+      { params: filters, signal, timeout: 90000 },
     )
     .then((r) => r.data)
 
@@ -89,8 +92,21 @@ export const importFactoryTabJson = (payload: {
   payload: Record<string, unknown>
 }) => api.post<FactoryTabFull>('/factory-tabs/import-json/', payload).then((r) => r.data)
 
-export function getFactoryTabSchema(tabId: number) {
-  return api.get<FactoryTabSchema>(`/factory-tabs/${tabId}/schema/`).then((r) => r.data)
+const _tabSchemaCache = new Map<number, FactoryTabSchema>()
+
+export function invalidateFactoryTabSchema(tabId?: number) {
+  if (tabId == null) _tabSchemaCache.clear()
+  else _tabSchemaCache.delete(tabId)
+}
+
+export function getFactoryTabSchema(tabId: number, forceRefresh = false) {
+  if (!forceRefresh && _tabSchemaCache.has(tabId)) {
+    return Promise.resolve(_tabSchemaCache.get(tabId)!)
+  }
+  return api.get<FactoryTabSchema>(`/factory-tabs/${tabId}/schema/`).then((r) => {
+    _tabSchemaCache.set(tabId, r.data)
+    return r.data
+  })
 }
 
 export interface TabFormulaVar {
@@ -271,8 +287,14 @@ export const updateFactoryTabWidget = (reportId: number, widgetId: number, paylo
 export const deleteFactoryTabWidget = (reportId: number, widgetId: number) =>
   api.delete(`/factory-tab-reports/${reportId}/widgets/${widgetId}/`)
 
-export function runFactoryTabReport(reportId: number, params: Record<string, unknown> = {}) {
-  return api.get<FactoryTabReportRun>(`/factory-tab-reports/${reportId}/run/`, { params }).then((r) => r.data)
+export function runFactoryTabReport(
+  reportId: number,
+  params: Record<string, unknown> = {},
+  signal?: AbortSignal,
+) {
+  return api
+    .get<FactoryTabReportRun>(`/factory-tab-reports/${reportId}/run/`, { params, signal, timeout: 90000 })
+    .then((r) => r.data)
 }
 
 export function previewFactoryTabWidget(

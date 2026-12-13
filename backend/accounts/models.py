@@ -79,8 +79,8 @@ class ActivityLog(models.Model):
         related_name='activities',
         verbose_name='کاربر',
     )
-    action = models.CharField(max_length=20, choices=ACTION_CHOICES, verbose_name='عملیات')
-    model_name = models.CharField(max_length=60, blank=True, verbose_name='مدل')
+    action = models.CharField(max_length=20, choices=ACTION_CHOICES, db_index=True, verbose_name='عملیات')
+    model_name = models.CharField(max_length=60, blank=True, db_index=True, verbose_name='مدل')
     object_repr = models.CharField(max_length=200, blank=True, verbose_name='شیء')
     description = models.TextField(blank=True, verbose_name='توضیحات')
     factory = models.ForeignKey(
@@ -92,7 +92,9 @@ class ActivityLog(models.Model):
         verbose_name='کارخانه',
     )
     ip = models.GenericIPAddressField(null=True, blank=True, verbose_name='آی‌پی')
-    timestamp = models.DateTimeField(auto_now_add=True, verbose_name='زمان')
+    user_agent = models.CharField(max_length=255, blank=True, default='', verbose_name='دستگاه / مرورگر')
+    details = models.JSONField(default=dict, blank=True, verbose_name='جزئیات دقیق')
+    timestamp = models.DateTimeField(auto_now_add=True, db_index=True, verbose_name='زمان')
 
     class Meta:
         verbose_name = 'لاگ فعالیت'

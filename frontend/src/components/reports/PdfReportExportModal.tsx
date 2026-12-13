@@ -621,7 +621,7 @@ export default function PdfReportExportModal({
             </div>
             {templates.length > 0 && (
               <select
-                className="input !h-8 w-full sm:!w-56 !py-0 text-xs"
+                className="input !h-8 !w-56 !py-0 text-xs"
                 value={selectedTemplateId}
                 onChange={(e) => applyTemplate(e.target.value)}
               >

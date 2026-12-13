@@ -34,7 +34,7 @@ def _topo_sort(keys, deps_by_key):
 
 ALLOWED_REPORT_FILTERS = ("line", "contractor", "date_from", "date_to")
 ALLOWED_DOWNTIME_FILTERS = ("line", "shift", "device", "failure_cause", "date_from", "date_to")
-REPORT_MAX_RECORDS = 10000
+REPORT_MAX_RECORDS = 25000
 AGG_STATS = ("sum", "avg", "min", "max", "count")
 GROUP_BYS = ("line", "contractor", "date", "week", "month", "hour", "field_value")
 ROUND_DIGITS = 4
@@ -223,9 +223,84 @@ def _week_key(d):
     return f"{iso.year}-W{iso.week:02d}"
 
 
+def _record_rows_from_tuples(records_tuples):
+    """تبدیل مستقیم خروجی values_list رکوردهای تب به سطرهای نرمال‌شده (سریع و بدون سربار ORM)."""
+    rows = []
+    jcache = {}
+    wcache = {}
+    mcache = {}
+    icache = {}
+    for (
+        rec_id,
+        d,
+        d_to_raw,
+        hr,
+        line_id,
+        line_name,
+        contractor_id,
+        contractor_name,
+        inputs_raw,
+        outputs_raw,
+        note,
+    ) in records_tuples:
+        outputs = outputs_raw or {}
+        inputs = inputs_raw or {}
+        d_to = d_to_raw or d
+
+        d_lbl = jcache.get(d)
+        if d_lbl is None:
+            d_lbl = to_jalali(d)
+            jcache[d] = d_lbl
+            icache[d] = d.isoformat()
+            wcache[d] = _week_key(d)
+            mcache[d] = d.strftime("%Y-%m")
+
+        d_to_lbl = jcache.get(d_to)
+        if d_to_lbl is None:
+            d_to_lbl = to_jalali(d_to)
+            jcache[d_to] = d_to_lbl
+            icache[d_to] = d_to.isoformat()
+            wcache[d_to] = _week_key(d_to)
+            mcache[d_to] = d_to.strftime("%Y-%m")
+
+        rows.append(
+            {
+                "id": rec_id,
+                "date": icache[d],
+                "date_label": d_lbl,
+                "date_to": icache[d_to],
+                "date_to_label": d_to_lbl,
+                "week": wcache[d],
+                "month": mcache[d],
+                "hour": hr.strftime("%H:00") if hr else None,
+                "line": line_name if line_id else "—",
+                "line_id": line_id,
+                "contractor": contractor_name if contractor_id else "بدون پیمانکار",
+                "contractor_id": contractor_id,
+                "note": note or "",
+                "out": {
+                    k: v
+                    for k, v in outputs.items()
+                    if isinstance(v, (int, float)) and not isinstance(v, bool)
+                },
+                "out_raw": outputs,
+                "in_num": {
+                    k: v
+                    for k, v in inputs.items()
+                    if isinstance(v, (int, float)) and not isinstance(v, bool)
+                },
+                "cat": {k: str(v) for k, v in inputs.items() if isinstance(v, str)},
+            }
+        )
+    return rows
+
+
 def _record_rows(tab, records):
     rows = []
     jcache = {}
+    wcache = {}
+    mcache = {}
+    icache = {}
     for r in records:
         outputs = r.outputs or {}
         inputs = r.inputs or {}
@@ -235,19 +310,25 @@ def _record_rows(tab, records):
         if d_lbl is None:
             d_lbl = to_jalali(d)
             jcache[d] = d_lbl
+            icache[d] = d.isoformat()
+            wcache[d] = _week_key(d)
+            mcache[d] = d.strftime("%Y-%m")
         d_to_lbl = jcache.get(d_to)
         if d_to_lbl is None:
             d_to_lbl = to_jalali(d_to)
             jcache[d_to] = d_to_lbl
+            icache[d_to] = d_to.isoformat()
+            wcache[d_to] = _week_key(d_to)
+            mcache[d_to] = d_to.strftime("%Y-%m")
         rows.append(
             {
                 "id": r.id,
-                "date": d.isoformat(),
+                "date": icache[d],
                 "date_label": d_lbl,
-                "date_to": d_to.isoformat(),
+                "date_to": icache[d_to],
                 "date_to_label": d_to_lbl,
-                "week": _week_key(d),
-                "month": d.strftime("%Y-%m"),
+                "week": wcache[d],
+                "month": mcache[d],
                 "hour": r.hour.strftime("%H:00") if r.hour else None,
                 "line": r.line.name if r.line else "—",
                 "line_id": r.line_id,
@@ -259,7 +340,7 @@ def _record_rows(tab, records):
                     for k, v in outputs.items()
                     if isinstance(v, (int, float)) and not isinstance(v, bool)
                 },
-                "out_raw": {k: v for k, v in outputs.items()},
+                "out_raw": outputs,
                 "in_num": {
                     k: v
                     for k, v in inputs.items()
@@ -677,12 +758,20 @@ def _validate_kpi(tab, config, metric_keys=None):
 def _run_kpi(rows, ctx, config):
     from .factory_tabs import _to_float_or_none
 
+    main_cache = ctx.get("row_cache")
     has_widget_filter = bool(config.get("rules") or config.get("search"))
     base_rows = (
-        _filter_rows(rows, config.get("rules") or [], config.get("match") or "all", config.get("search") or "")
+        _filter_rows(
+            rows,
+            config.get("rules") or [],
+            config.get("match") or "all",
+            config.get("search") or "",
+            row_cache=main_cache,
+        )
         if has_widget_filter
         else rows
     )
+    base_cache = main_cache if base_rows is rows else _RowFilterCache(base_rows)
 
     metric_defs = ctx.get("metric_defs") or []
     tab = ctx.get("tab")
@@ -736,7 +825,13 @@ def _run_kpi(rows, ctx, config):
         if sc == "all":
             return base_rows
         if sc == "custom":
-            return _filter_rows(base_rows, step.get("rules") or [], step.get("match") or "all", step.get("search") or "")
+            return _filter_rows(
+                base_rows,
+                step.get("rules") or [],
+                step.get("match") or "all",
+                step.get("search") or "",
+                row_cache=base_cache,
+            )
         return card_rows
 
     def _resolve_op_rhs(step, card_rows):
@@ -789,7 +884,13 @@ def _run_kpi(rows, ctx, config):
         c = card_by_key[ckey]
         has_card_filter = bool(c.get("rules") or c.get("search"))
         card_rows = (
-            _filter_rows(base_rows, c.get("rules") or [], c.get("match") or "all", c.get("search") or "")
+            _filter_rows(
+                base_rows,
+                c.get("rules") or [],
+                c.get("match") or "all",
+                c.get("search") or "",
+                row_cache=base_cache,
+            )
             if has_card_filter
             else base_rows
         )
@@ -1032,71 +1133,600 @@ def _run_group_table(rows, ctx, config):
 
 # ── ویجت: نمودار ──
 
+CHART_TYPES = ("bar", "horizontal_bar", "line", "area", "pie", "donut", "composed")
+CHART_SORTS = ("count_desc", "label_asc", "label_desc", "value_desc", "value_asc")
+CHART_PALETTES = ("brand", "ocean", "emerald", "sunset", "vivid")
+CHART_SOURCE_MODES = ("tab", "widget_kpi", "widget_table", "widget_filtered", "widget_combine")
+_STAT_FA = {
+    "sum": "جمع کل",
+    "avg": "میانگین",
+    "min": "کمینه",
+    "max": "بیشینه",
+    "count": "تعداد",
+}
+
+
+def _extract_chart_widget_deps(config):
+    """شناسه‌های ویجت‌هایی که این نمودار به خروجی آن‌ها وابسته است."""
+    if not isinstance(config, dict):
+        return []
+    mode = config.get("source_mode", "tab")
+    deps = []
+    if mode in ("widget_table", "widget_filtered", "widget_kpi"):
+        sid = config.get("source_widget_id")
+        if isinstance(sid, int) and sid > 0:
+            deps.append(sid)
+    if mode == "widget_kpi":
+        for it in config.get("widget_items") or []:
+            if isinstance(it, dict) and isinstance(it.get("widget_id"), int) and it["widget_id"] > 0:
+                deps.append(it["widget_id"])
+    if mode == "widget_combine":
+        for it in config.get("combine_sources") or []:
+            if isinstance(it, dict) and isinstance(it.get("widget_id"), int) and it["widget_id"] > 0:
+                deps.append(it["widget_id"])
+    # حذف تکراری با حفظ ترتیب
+    seen = set()
+    out = []
+    for d in deps:
+        if d not in seen:
+            seen.add(d)
+            out.append(d)
+    return out
+
+
 def _validate_chart(tab, config, metric_keys=None):
     numeric = _field_refs(tab)
     chart = config.get("chart", "bar")
-    if chart not in ("bar", "line", "pie"):
-        raise ValueError("chart باید یکی از bar/line/pie باشد.")
+    if chart not in CHART_TYPES:
+        raise ValueError(f"chart باید یکی از {list(CHART_TYPES)} باشد.")
+
+    source_mode = str(config.get("source_mode") or "tab")
+    if source_mode not in CHART_SOURCE_MODES:
+        raise ValueError(f"source_mode باید یکی از {list(CHART_SOURCE_MODES)} باشد.")
+
+    source_widget_id = None
+    if config.get("source_widget_id") not in (None, ""):
+        try:
+            source_widget_id = int(config["source_widget_id"])
+        except (TypeError, ValueError):
+            raise ValueError("شناسه ویجت مبدا نامعتبر است.")
+
+    select_all_cards = bool(config.get("select_all_cards", False))
+    clean_widget_items = []
+    clean_source_columns = []
+    clean_combine_sources = []
+
+    if source_mode == "widget_kpi":
+        raw_items = config.get("widget_items") or []
+        if isinstance(raw_items, list):
+            for idx, it in enumerate(raw_items[:30]):
+                if not isinstance(it, dict):
+                    continue
+                try:
+                    wid = int(it.get("widget_id"))
+                except (TypeError, ValueError):
+                    raise ValueError(f"شناسه ویجت در مورد {idx + 1} نامعتبر است.")
+                ckey = str(it.get("card_key") or "").strip()
+                if not ckey:
+                    raise ValueError(f"کلید کارت شاخص در مورد {idx + 1} الزامی است.")
+                clean_widget_items.append({
+                    "widget_id": wid,
+                    "card_key": ckey,
+                    "label": str(it.get("label") or "").strip()[:80],
+                    "color": str(it.get("color") or "").strip()[:24],
+                })
+        if not clean_widget_items and not (select_all_cards and source_widget_id):
+            raise ValueError("حداقل یک کارت شاخص از ویجت‌های KPI انتخاب کنید.")
+    elif source_mode == "widget_table":
+        if not source_widget_id:
+            raise ValueError("انتخاب ویجت جدول مبدا الزامی است.")
+        raw_cols = config.get("source_columns") or []
+        if isinstance(raw_cols, list):
+            for it in raw_cols[:6]:
+                if isinstance(it, str) and it.strip():
+                    clean_source_columns.append({"col_key": it.strip(), "label": "", "color": "", "kind": "bar"})
+                elif isinstance(it, dict) and str(it.get("col_key") or "").strip():
+                    sk = str(it.get("kind") or "bar")
+                    clean_source_columns.append({
+                        "col_key": str(it["col_key"]).strip(),
+                        "label": str(it.get("label") or "").strip()[:80],
+                        "color": str(it.get("color") or "").strip()[:24],
+                        "kind": sk if sk in ("bar", "line", "area") else "bar",
+                    })
+    elif source_mode == "widget_filtered":
+        if not source_widget_id:
+            raise ValueError("انتخاب ویجت لیست فیلترشده مبدا الزامی است.")
+    elif source_mode == "widget_combine":
+        raw_comb = config.get("combine_sources") or []
+        if not isinstance(raw_comb, list) or not raw_comb:
+            raise ValueError("برای ترکیب ویجت‌ها حداقل یک ویجت منبع انتخاب کنید.")
+        for idx, it in enumerate(raw_comb[:6]):
+            if not isinstance(it, dict):
+                raise ValueError(f"منبع شماره {idx + 1} نامعتبر است.")
+            try:
+                wid = int(it.get("widget_id"))
+            except (TypeError, ValueError):
+                raise ValueError(f"شناسه ویجت در منبع {idx + 1} نامعتبر است.")
+            sk = str(it.get("kind") or ("line" if idx > 0 and chart == "composed" else "bar"))
+            clean_combine_sources.append({
+                "widget_id": wid,
+                "col_key": str(it.get("col_key") or "").strip(),
+                "label": str(it.get("label") or "").strip()[:80],
+                "color": str(it.get("color") or "").strip()[:24],
+                "kind": sk if sk in ("bar", "line", "area") else "bar",
+            })
+
+    needs_tab_grouping = source_mode in ("tab", "widget_filtered")
     group_by = config.get("group_by", "date")
-    if group_by not in GROUP_BYS:
-        raise ValueError(f"group_by باید یکی از {list(GROUP_BYS)} باشد.")
     field = config.get("field")
-    if group_by == "field_value":
-        if not field:
-            raise ValueError("برای group_by=field_value باید field مشخص شود.")
-        cats = _cat_refs(tab)
-        if field not in cats and field not in numeric:
-            raise ValueError(f"فیلد گروه‌بندی «{field}» ورودی متنی/انتخابی این تب نیست.")
+    clean_series = []
     value = config.get("value", "count")
-    if isinstance(value, dict):
-        ref = value.get("field") or ""
-        _check_ref(ref, numeric, label="فیلد نمودار")
-        stat = value.get("stat", "sum")
-        if stat not in AGG_STATS:
-            raise ValueError("stat نمودار نامعتبر است.")
-        value = {"field": ref, "stat": stat}
-    elif value != "count":
-        raise ValueError("value نمودار باید count یا {field, stat} باشد.")
+
+    if needs_tab_grouping:
+        if group_by not in GROUP_BYS:
+            raise ValueError(f"group_by باید یکی از {list(GROUP_BYS)} باشد.")
+        if group_by == "field_value":
+            if not field:
+                raise ValueError("برای group_by=field_value باید field مشخص شود.")
+            cats = _cat_refs(tab)
+            if field not in cats and field not in numeric:
+                raise ValueError(f"فیلد گروه‌بندی «{field}» ورودی متنی/انتخابی این تب نیست.")
+
+        raw_series = config.get("series")
+        if isinstance(raw_series, list) and raw_series:
+            if len(raw_series) > 6:
+                raise ValueError("حداکثر ۶ سری داده در یک نمودار مجاز است.")
+            for idx, s in enumerate(raw_series):
+                if not isinstance(s, dict):
+                    raise ValueError(f"سری شماره {idx + 1} نامعتبر است.")
+                s_field = str(s.get("field") or "").strip()
+                if s_field != "__count__":
+                    _check_ref(s_field, numeric, label=f"فیلد سری {idx + 1}")
+                s_stat = str(s.get("stat") or "sum")
+                if s_stat not in AGG_STATS:
+                    raise ValueError(f"تجمیع سری {idx + 1} نامعتبر است.")
+                s_kind = str(s.get("kind") or "bar")
+                if s_kind not in ("bar", "line", "area"):
+                    s_kind = "bar"
+                clean_series.append({
+                    "field": s_field,
+                    "stat": s_stat,
+                    "label": str(s.get("label") or "").strip()[:80],
+                    "color": str(s.get("color") or "").strip()[:24],
+                    "kind": s_kind,
+                })
+
+        if clean_series:
+            first = clean_series[0]
+            value = "count" if first["field"] == "__count__" else {"field": first["field"], "stat": first["stat"]}
+        elif isinstance(value, dict):
+            ref = value.get("field") or ""
+            _check_ref(ref, numeric, label="فیلد نمودار")
+            stat = value.get("stat", "sum")
+            if stat not in AGG_STATS:
+                raise ValueError("stat نمودار نامعتبر است.")
+            value = {"field": ref, "stat": stat}
+        elif value != "count":
+            raise ValueError("value نمودار باید count یا {field, stat} باشد.")
+    else:
+        group_by = "custom"
+        field = None
+        value = "count"
+
     sort = config.get("sort")
     if sort is None:
-        sort = "label_asc" if group_by in ("date", "week", "month", "hour") else "value_desc"
-    if sort not in _GROUP_SORTS:
-        raise ValueError(f"sort باید یکی از {list(_GROUP_SORTS)} باشد.")
-    limit = config.get("limit", 12)
-    if not isinstance(limit, int) or not 1 <= limit <= 100:
-        raise ValueError("limit باید عدد صحیح ۱ تا ۱۰۰ باشد.")
+        if source_mode == "widget_kpi":
+            sort = "label_asc"
+        else:
+            sort = "label_asc" if group_by in ("date", "week", "month", "hour") else "value_desc"
+    if sort not in CHART_SORTS:
+        raise ValueError(f"sort باید یکی از {list(CHART_SORTS)} باشد.")
+    limit = config.get("limit", 24)
+    if not isinstance(limit, int) or not 1 <= limit <= 200:
+        raise ValueError("limit باید عدد صحیح ۱ تا ۲۰۰ باشد.")
+
+    rules = _validate_filter_rules(tab, config.get("rules", []), label="فیلتر نمودار") if (needs_tab_grouping and config.get("rules")) else []
+    match = config.get("match", "all")
+    if match not in ("all", "any"):
+        match = "all"
+
+    height = config.get("height", 320)
+    try:
+        height = int(height)
+    except (TypeError, ValueError):
+        height = 320
+    height = max(220, min(600, height))
+
+    target_val_raw = config.get("target_value")
+    target_value = None
+    if target_val_raw not in (None, ""):
+        tv = _to_num(target_val_raw)
+        if tv is None:
+            raise ValueError("مقدار خط هدف باید عدد معتبر باشد.")
+        target_value = tv
+
+    color_palette = str(config.get("color_palette") or "brand")
+    if color_palette not in CHART_PALETTES:
+        color_palette = "brand"
+
     return {
         "chart": chart,
+        "source_mode": source_mode,
+        "source_widget_id": source_widget_id,
+        "select_all_cards": select_all_cards,
+        "widget_items": clean_widget_items,
+        "source_columns": clean_source_columns,
+        "combine_sources": clean_combine_sources,
         "group_by": group_by,
         "field": field,
         "value": value,
+        "series": clean_series,
         "sort": sort,
         "limit": limit,
+        "rules": rules,
+        "match": match,
+        "stacked": bool(config.get("stacked", False)),
+        "cumulative": bool(config.get("cumulative", False)),
+        "show_values": bool(config.get("show_values", False)),
+        "show_grid": bool(config.get("show_grid", True)),
+        "show_legend": bool(config.get("show_legend", True)),
+        "smooth": bool(config.get("smooth", True)),
+        "height": height,
+        "target_value": target_value,
+        "target_label": str(config.get("target_label") or "").strip()[:60],
+        "color_palette": color_palette,
     }
 
 
+def _finalize_chart_payload(config, series_meta, points, group_by_out, filtered_row_count=0):
+    if config.get("cumulative") and series_meta:
+        running = [0.0] * len(series_meta)
+        for pt in points:
+            for idx in range(len(series_meta)):
+                k = f"s{idx}"
+                val = pt.get(k)
+                if isinstance(val, (int, float)):
+                    running[idx] += float(val)
+                pt[k] = _r4(running[idx])
+            pt["value"] = pt.get("s0")
+
+    primary_nums = [(p["label"], p["value"]) for p in points if isinstance(p.get("value"), (int, float))]
+    if primary_nums:
+        vals_only = [v for _, v in primary_nums]
+        min_pair = min(primary_nums, key=lambda x: x[1])
+        max_pair = max(primary_nums, key=lambda x: x[1])
+        summary = {
+            "total": _r4(sum(vals_only)),
+            "avg": _r4(sum(vals_only) / len(vals_only)),
+            "min": _r4(min_pair[1]),
+            "max": _r4(max_pair[1]),
+            "min_label": min_pair[0],
+            "max_label": max_pair[0],
+            "points_count": len(points),
+            "filtered_rows": filtered_row_count,
+        }
+    else:
+        summary = {
+            "total": None,
+            "avg": None,
+            "min": None,
+            "max": None,
+            "min_label": "",
+            "max_label": "",
+            "points_count": len(points),
+            "filtered_rows": filtered_row_count,
+        }
+
+    return {
+        "chart": config["chart"],
+        "source_mode": config.get("source_mode", "tab"),
+        "group_by": group_by_out,
+        "value_label": series_meta[0]["label"] if series_meta else "مقدار",
+        "series": series_meta,
+        "points": points,
+        "summary": summary,
+        "options": {
+            "stacked": bool(config.get("stacked", False)),
+            "cumulative": bool(config.get("cumulative", False)),
+            "show_values": bool(config.get("show_values", False)),
+            "show_grid": bool(config.get("show_grid", True)),
+            "show_legend": bool(config.get("show_legend", True)),
+            "smooth": bool(config.get("smooth", True)),
+            "height": config.get("height", 320),
+            "target_value": config.get("target_value"),
+            "target_label": config.get("target_label") or "",
+            "color_palette": config.get("color_palette", "brand"),
+        },
+    }
+
+
+def _pretty_col_label(col_key, ctx):
+    if col_key == "count":
+        return "تعداد رکورد"
+    if "__" in col_key:
+        ref, stat = col_key.rsplit("__", 1)
+        base = ctx["labels"].get(ref, ref)
+        return f"{base} ({_STAT_FA.get(stat, stat)})"
+    return _STAT_FA.get(col_key, ctx["labels"].get(col_key, col_key))
+
+
 def _run_chart(rows, ctx, config):
-    groups = _group_rows(rows, config["group_by"], config["field"])
-    points = []
-    for g in groups.values():
-        if config["value"] == "count":
-            v = len(g["rows"])
+    source_mode = config.get("source_mode", "tab")
+    w_results = ctx.get("widget_results") or {}
+    w_rows = ctx.get("widget_rows") or {}
+
+    # ── حالت ۲: مقایسه و ترکیب کارت‌های شاخص (از یک یا چند ویجت KPI) ──
+    if source_mode == "widget_kpi":
+        points = []
+        unit_first = ""
+        if config.get("select_all_cards") and config.get("source_widget_id"):
+            src = w_results.get(config["source_widget_id"])
+            if not src or src.get("type") != "kpi":
+                raise ValueError("ویجت KPI مبدا یافت نشد یا غیرفعال است.")
+            for c in (src.get("data") or {}).get("cards") or []:
+                val = _to_num(c.get("value"))
+                if val is None:
+                    continue
+                if not unit_first and c.get("unit"):
+                    unit_first = str(c["unit"])
+                lbl = str(c.get("label") or c.get("key") or "")
+                points.append({"x": str(c.get("key") or lbl), "label": lbl, "value": _r4(val), "s0": _r4(val)})
         else:
-            vals = _ref_values(g["rows"], config["value"]["field"])
-            v = _aggregate(vals, config["value"]["stat"])
-        points.append({"x": g["key"], "label": g["label"], "value": _r4(v)})
-    if config["sort"] == "label_asc":
+            for idx, item in enumerate(config.get("widget_items") or []):
+                src = w_results.get(item["widget_id"])
+                if not src or src.get("type") != "kpi":
+                    continue
+                cards = (src.get("data") or {}).get("cards") or []
+                found = next((c for c in cards if str(c.get("key")) == item["card_key"]), None)
+                if not found:
+                    continue
+                val = _to_num(found.get("value"))
+                rv = _r4(val) if val is not None else 0
+                if not unit_first and found.get("unit"):
+                    unit_first = str(found["unit"])
+                lbl = item.get("label") or str(found.get("label") or found.get("key") or f"شاخص {idx + 1}")
+                pt = {"x": f"{item['widget_id']}:{item['card_key']}", "label": lbl, "value": rv, "s0": rv}
+                if item.get("color"):
+                    pt["color"] = item["color"]
+                points.append(pt)
+
+        sort_mode = config["sort"]
+        if sort_mode == "value_desc":
+            points.sort(key=lambda p: (p["value"] is None, -(p["value"] or 0)))
+        elif sort_mode == "value_asc":
+            points.sort(key=lambda p: (p["value"] is None, p["value"] or 0))
+        elif sort_mode == "label_desc":
+            points.sort(key=lambda p: p["label"], reverse=True)
+        points = points[: config["limit"]]
+        series_meta = [{"key": "s0", "label": "مقدار شاخص", "color": "", "kind": "bar", "unit": unit_first}]
+        return _finalize_chart_payload(config, series_meta, points, "custom", len(points))
+
+    # ── حالت ۳: نمودار مستقیم از روی یک ویجت جدول گروه‌بندی / جدول آماری ──
+    if source_mode == "widget_table":
+        src = w_results.get(config.get("source_widget_id"))
+        if not src or src.get("type") not in ("group_table", "stat_table"):
+            raise ValueError("ویجت جدول مبدا یافت نشد یا نوع آن جدول نیست.")
+        src_data = src.get("data") or {}
+        src_rows = src_data.get("rows") or []
+        src_type = src["type"]
+        req_cols = config.get("source_columns") or []
+        if not req_cols:
+            if src_type == "group_table":
+                avail = [c for c in (src_data.get("columns") or []) if c not in ("label", "key")]
+                req_cols = [{"col_key": c, "label": "", "color": "", "kind": "bar"} for c in avail[:3]]
+            else:
+                avail = list(src_data.get("stats") or ["sum"])
+                req_cols = [{"col_key": c, "label": "", "color": "", "kind": "bar"} for c in avail[:3]]
+
+        series_meta = []
+        for idx, col in enumerate(req_cols[:6]):
+            ck = col["col_key"]
+            series_meta.append({
+                "key": f"s{idx}",
+                "field": ck,
+                "label": col.get("label") or _pretty_col_label(ck, ctx),
+                "color": col.get("color") or "",
+                "kind": col.get("kind") or ("line" if idx > 0 and config["chart"] == "composed" else "bar"),
+                "unit": "",
+            })
+
+        points = []
+        for r in src_rows:
+            x_key = str(r.get("key") or r.get("field") or r.get("label") or "")
+            lbl = str(r.get("label") or x_key)
+            pt = {"x": x_key, "label": lbl, "count": r.get("count", 0)}
+            for idx, col in enumerate(req_cols[:6]):
+                val = _to_num(r.get(col["col_key"]))
+                rv = _r4(val) if val is not None else 0
+                pt[f"s{idx}"] = rv
+                if idx == 0:
+                    pt["value"] = rv
+            points.append(pt)
+
+        sort_mode = config["sort"]
+        if sort_mode == "label_asc":
+            points.sort(key=lambda p: p["x"])
+        elif sort_mode == "label_desc":
+            points.sort(key=lambda p: p["x"], reverse=True)
+        elif sort_mode == "value_asc":
+            points.sort(key=lambda p: (p["value"] is None, p["value"] or 0))
+        elif sort_mode == "value_desc":
+            points.sort(key=lambda p: (p["value"] is None, -(p["value"] or 0)))
+        points = points[: config["limit"]]
+        gb_out = (src.get("config") or {}).get("group_by", "custom") if src_type == "group_table" else "custom"
+        return _finalize_chart_payload(config, series_meta, points, gb_out, len(points))
+
+    # ── حالت ۵: ترکیب چند ویجت هم‌محور (Join چند جدول گروه‌بندی یا نمودار روی یک نمودار) ──
+    if source_mode == "widget_combine":
+        comb_sources = config.get("combine_sources") or []
+        merged = {}
+        order_keys = []
+        series_meta = []
+        detected_gb = "custom"
+
+        for idx, cs in enumerate(comb_sources[:6]):
+            src = w_results.get(cs["widget_id"])
+            if not src:
+                continue
+            s_key = f"s{len(series_meta)}"
+            s_type = src.get("type")
+            s_data = src.get("data") or {}
+            col_key = cs.get("col_key") or ""
+
+            if s_type == "group_table":
+                if detected_gb == "custom":
+                    detected_gb = (src.get("config") or {}).get("group_by", "custom")
+                avail = [c for c in (s_data.get("columns") or []) if c not in ("label", "key")]
+                use_col = col_key if col_key in avail else (avail[0] if avail else "count")
+                lbl = cs.get("label") or f"{src.get('title', '')} — {_pretty_col_label(use_col, ctx)}"
+                items = [
+                    (str(r.get("key") or r.get("label") or ""), str(r.get("label") or ""), _to_num(r.get(use_col)))
+                    for r in (s_data.get("rows") or [])
+                ]
+            elif s_type == "chart":
+                if detected_gb == "custom" and s_data.get("group_by"):
+                    detected_gb = s_data["group_by"]
+                use_col = col_key or "value"
+                lbl = cs.get("label") or str(src.get("title") or s_data.get("value_label") or f"سری {idx + 1}")
+                items = [
+                    (str(p.get("x") or p.get("label") or ""), str(p.get("label") or ""), _to_num(p.get(use_col, p.get("value"))))
+                    for p in (s_data.get("points") or [])
+                ]
+            elif s_type == "stat_table":
+                use_col = col_key or (s_data.get("stats") or ["sum"])[0]
+                lbl = cs.get("label") or f"{src.get('title', '')} ({_STAT_FA.get(use_col, use_col)})"
+                items = [
+                    (str(r.get("field") or r.get("label") or ""), str(r.get("label") or ""), _to_num(r.get(use_col)))
+                    for r in (s_data.get("rows") or [])
+                ]
+            else:
+                continue
+
+            series_meta.append({
+                "key": s_key,
+                "field": use_col,
+                "label": lbl,
+                "color": cs.get("color") or "",
+                "kind": cs.get("kind") or ("line" if len(series_meta) > 0 and config["chart"] == "composed" else "bar"),
+                "unit": "",
+            })
+
+            for xk, xlbl, val in items:
+                if xk not in merged:
+                    merged[xk] = {"x": xk, "label": xlbl or xk}
+                    order_keys.append(xk)
+                rv = _r4(val) if val is not None else 0
+                merged[xk][s_key] = rv
+
+        points = []
+        for xk in order_keys:
+            pt = merged[xk]
+            for s in series_meta:
+                pt.setdefault(s["key"], 0)
+            pt["value"] = pt.get("s0", 0)
+            points.append(pt)
+
+        sort_mode = config["sort"]
+        if sort_mode == "label_asc":
+            points.sort(key=lambda p: p["x"])
+        elif sort_mode == "label_desc":
+            points.sort(key=lambda p: p["x"], reverse=True)
+        elif sort_mode == "value_asc":
+            points.sort(key=lambda p: (p["value"] is None, p["value"] or 0))
+        elif sort_mode == "value_desc":
+            points.sort(key=lambda p: (p["value"] is None, -(p["value"] or 0)))
+        points = points[: config["limit"]]
+        return _finalize_chart_payload(config, series_meta, points, detected_gb, len(points))
+
+    # ── حالت ۱ و ۴: نمودار از رکوردهای تب (یا رکوردهای فیلترشده‌ی یک ویجت لیست فیلترشده) ──
+    if source_mode == "widget_filtered":
+        sid = config.get("source_widget_id")
+        if sid not in w_rows:
+            raise ValueError("ویجت لیست فیلترشده مبدا یافت نشد یا غیرفعال است.")
+        base_rows = w_rows[sid]
+    else:
+        base_rows = rows
+
+    rules = config.get("rules") or []
+    filtered_rows = (
+        _filter_rows(base_rows, rules, config.get("match", "all"), row_cache=ctx.get("row_cache"))
+        if rules
+        else base_rows
+    )
+    groups = _group_rows(filtered_rows, config["group_by"], config["field"])
+
+    raw_series = config.get("series") or []
+    if raw_series:
+        effective_series = raw_series
+    else:
+        val_cfg = config["value"]
+        if val_cfg == "count":
+            effective_series = [{"field": "__count__", "stat": "count", "label": "تعداد رکورد", "color": "", "kind": "bar"}]
+        else:
+            effective_series = [{"field": val_cfg["field"], "stat": val_cfg["stat"], "label": "", "color": "", "kind": "bar"}]
+
+    tab = ctx.get("tab")
+    units_map = {}
+    if tab is not None:
+        for inp in _tab_inputs_list(tab):
+            if inp.unit:
+                units_map[f"in.{inp.key}"] = inp.unit
+        for out in _tab_outputs_list(tab):
+            if out.unit:
+                units_map[f"out.{out.key}"] = out.unit
+
+    series_meta = []
+    for idx, s in enumerate(effective_series):
+        s_key = f"s{idx}"
+        if s["field"] == "__count__":
+            lbl = s.get("label") or "تعداد رکورد"
+            unit = ""
+        else:
+            base_lbl = ctx["labels"].get(s["field"], s["field"])
+            stat_fa = _STAT_FA.get(s["stat"], s["stat"])
+            lbl = s.get("label") or f"{base_lbl} ({stat_fa})"
+            unit = units_map.get(s["field"], "")
+        series_meta.append({
+            "key": s_key,
+            "field": s["field"],
+            "stat": s["stat"],
+            "label": lbl,
+            "color": s.get("color") or "",
+            "kind": s.get("kind") or ("line" if idx > 0 and config["chart"] == "composed" else "bar"),
+            "unit": unit,
+        })
+
+    points = []
+    counts = {}
+    for g in groups.values():
+        counts[g["key"]] = len(g["rows"])
+        pt = {"x": g["key"], "label": g["label"], "count": len(g["rows"])}
+        for idx, s in enumerate(effective_series):
+            if s["field"] == "__count__":
+                v = len(g["rows"])
+            else:
+                vals = _ref_values(g["rows"], s["field"])
+                v = _aggregate(vals, s["stat"])
+            rv = _r4(v)
+            pt[f"s{idx}"] = rv
+            if idx == 0:
+                pt["value"] = rv
+        points.append(pt)
+
+    sort_mode = config["sort"]
+    if sort_mode == "label_asc":
         points.sort(key=lambda p: p["x"])
-    elif config["sort"] == "count_desc":
-        counts = {g["key"]: len(g["rows"]) for g in groups.values()}
+    elif sort_mode == "label_desc":
+        points.sort(key=lambda p: p["x"], reverse=True)
+    elif sort_mode == "count_desc":
         points.sort(key=lambda p: -counts.get(p["x"], 0))
+    elif sort_mode == "value_asc":
+        points.sort(key=lambda p: (p["value"] is None, p["value"] if p["value"] is not None else 0))
     else:
         points.sort(key=lambda p: (p["value"] is None, -(p["value"] or 0)))
+
     points = points[: config["limit"]]
-    value_label = "تعداد رکورد"
-    if config["value"] != "count":
-        value_label = f"{ctx['labels'].get(config['value']['field'], config['value']['field'])} ({config['value']['stat']})"
-    return {"chart": config["chart"], "value_label": value_label, "points": points}
+    return _finalize_chart_payload(config, series_meta, points, config["group_by"], len(filtered_rows))
 
 
 # ── ابزار مشترک فیلتر ردیف‌ها (مشترک بین لیست فیلترشده و گره‌های فلوشیت) ──
@@ -1342,35 +1972,291 @@ def _match_rule(row, rule):
     return True
 
 
-def _filter_rows(rows, rules, match="all", search=""):
-    q = _norm_text(search)
-    result = []
-    for row in rows:
-        if rules:
-            checks = (_match_rule(row, r) for r in rules)
-            ok = all(checks) if match == "all" else any(checks)
-            if not ok:
+class _RowFilterCache:
+    """کش ستون‌های نرمال‌شده و نتایج فیلتر روی یک لیست سطر در طول اجرای یک گزارش."""
+
+    def __init__(self, rows):
+        self.rows = rows
+        self.raw_cols = {}
+        self.norm_cols = {}
+        self.num_cols = {}
+        self.blank_cols = {}
+        self.haystacks = None
+        self.results = {}
+
+    def get_raw(self, ref):
+        col = self.raw_cols.get(ref)
+        if col is not None:
+            return col
+        rows = self.rows
+        if ref == "meta.date":
+            col = [r.get("date_label") or r.get("date") or "" for r in rows]
+        elif ref == "meta.date_to":
+            col = [r.get("date_to_label") or r.get("date_to") or "" for r in rows]
+        elif ref == "meta.line":
+            col = [r.get("line") or "—" for r in rows]
+        elif ref == "meta.contractor":
+            col = [r.get("contractor") or "—" for r in rows]
+        elif ref == "meta.hour":
+            col = [r.get("hour") or "" for r in rows]
+        elif ref == "meta.note":
+            col = [r.get("note") or "" for r in rows]
+        else:
+            parts = (ref or "").split(".")
+            if len(parts) == 3:
+                ck = f"cross.{parts[0]}.{parts[2]}"
+                col = [r.get(ck) for r in rows]
+            else:
+                source, key = _split_ref(ref)
+                if source == "out":
+                    col = [
+                        r["out"][key] if key in r["out"] else (r.get("out_raw") or {}).get(key)
+                        for r in rows
+                    ]
+                else:
+                    col = [
+                        r["in_num"][key] if key in r["in_num"] else r["cat"].get(key)
+                        for r in rows
+                    ]
+        self.raw_cols[ref] = col
+        return col
+
+    def get_norm(self, ref):
+        col = self.norm_cols.get(ref)
+        if col is not None:
+            return col
+        raw = self.get_raw(ref)
+        trans = _DIGIT_TRANS
+        # کش رشته‌های تکراری (مثل کد دستگاه/کد کالا) برای سرعت بسیار بالا
+        str_cache = {}
+        col = []
+        for v in raw:
+            if v is None:
+                col.append("")
                 continue
-        if q:
-            haystack = " ".join(
-                filter(
-                    None,
-                    [
-                        _norm_text(row.get("date_label")),
-                        _norm_text(row.get("date_to_label")),
-                        _norm_text(row.get("line")),
-                        _norm_text(row.get("contractor")),
-                        _norm_text(row.get("hour")),
-                        _norm_text(row.get("note")),
-                        *(_norm_text(v) for v in (row.get("in_num") or {}).values()),
-                        *(_norm_text(v) for v in (row.get("cat") or {}).values()),
-                        *(_norm_text(v) for v in (row.get("out") or {}).values()),
-                    ],
+            if type(v) is str:
+                nv = str_cache.get(v)
+                if nv is None:
+                    nv = v.translate(trans).strip().lower()
+                    str_cache[v] = nv
+                col.append(nv)
+            else:
+                col.append(str(v).translate(trans).strip().lower())
+        self.norm_cols[ref] = col
+        return col
+
+    def get_num(self, ref):
+        col = self.num_cols.get(ref)
+        if col is not None:
+            return col
+        raw = self.get_raw(ref)
+        col = [_to_num(v) for v in raw]
+        self.num_cols[ref] = col
+        return col
+
+    def get_blank(self, ref):
+        col = self.blank_cols.get(ref)
+        if col is not None:
+            return col
+        raw = self.get_raw(ref)
+        col = [
+            v is None or (isinstance(v, str) and v.strip() == "") or v == "—"
+            for v in raw
+        ]
+        self.blank_cols[ref] = col
+        return col
+
+    def get_haystacks(self):
+        if self.haystacks is not None:
+            return self.haystacks
+        hs = []
+        for row in self.rows:
+            hs.append(
+                " ".join(
+                    filter(
+                        None,
+                        [
+                            _norm_text(row.get("date_label")),
+                            _norm_text(row.get("date_to_label")),
+                            _norm_text(row.get("line")),
+                            _norm_text(row.get("contractor")),
+                            _norm_text(row.get("hour")),
+                            _norm_text(row.get("note")),
+                            *(_norm_text(v) for v in (row.get("in_num") or {}).values()),
+                            *(_norm_text(v) for v in (row.get("cat") or {}).values()),
+                            *(_norm_text(v) for v in (row.get("out") or {}).values()),
+                        ],
+                    )
                 )
             )
-            if q not in haystack:
+        self.haystacks = hs
+        return hs
+
+
+def _filter_cache_key(rules, match, q):
+    r_sig = tuple(
+        (
+            r["field"],
+            r["op"],
+            tuple(r.get("values") or ()) if r["op"] in ("in", "not_in") else r.get("value", ""),
+            r.get("value2", ""),
+        )
+        for r in (rules or ())
+    )
+    return (r_sig, match, q)
+
+
+def _eval_rule_mask(fc, rule, indices):
+    """ارزیابی یک قانون روی مجموعه اندیس‌های فعلی با استفاده از ستون‌های پیش‌نرمال‌شده."""
+    op = rule["op"]
+    ref = rule["field"]
+    if op == "is_empty":
+        blanks = fc.get_blank(ref)
+        return [i for i in indices if blanks[i]]
+    if op == "not_empty":
+        blanks = fc.get_blank(ref)
+        return [i for i in indices if not blanks[i]]
+    if op in ("in", "not_in"):
+        targets = {_norm_text(v) for v in rule.get("values", [])}
+        norms = fc.get_norm(ref)
+        if op == "in":
+            return [i for i in indices if norms[i] in targets]
+        return [i for i in indices if norms[i] not in targets]
+
+    tgt = rule.get("value", "")
+    if op == "contains":
+        nt = _norm_text(tgt)
+        norms = fc.get_norm(ref)
+        return [i for i in indices if nt in norms[i]]
+    if op == "not_contains":
+        nt = _norm_text(tgt)
+        norms = fc.get_norm(ref)
+        return [i for i in indices if nt not in norms[i]]
+    if op == "starts_with":
+        nt = _norm_text(tgt)
+        norms = fc.get_norm(ref)
+        return [i for i in indices if norms[i].startswith(nt)]
+    if op == "ends_with":
+        nt = _norm_text(tgt)
+        norms = fc.get_norm(ref)
+        return [i for i in indices if norms[i].endswith(nt)]
+
+    if op in ("eq", "neq"):
+        n2 = _to_num(tgt)
+        nt = _norm_text(tgt)
+        want_eq = op == "eq"
+        if n2 is not None:
+            nums = fc.get_num(ref)
+            norms = fc.get_norm(ref)
+            out = []
+            for i in indices:
+                n1 = nums[i]
+                matched = (n1 == n2) if n1 is not None else (norms[i] == nt)
+                if matched == want_eq:
+                    out.append(i)
+            return out
+        norms = fc.get_norm(ref)
+        if want_eq:
+            return [i for i in indices if norms[i] == nt]
+        return [i for i in indices if norms[i] != nt]
+
+    # gt, gte, lt, lte, between
+    blanks = fc.get_blank(ref)
+    norms = fc.get_norm(ref)
+    nums = fc.get_num(ref)
+    n_tgt = _to_num(tgt)
+    s_tgt = _norm_text(tgt).replace("-", "/")
+
+    if op == "between":
+        tgt2 = rule.get("value2", "")
+        n_tgt2 = _to_num(tgt2)
+        s_tgt2 = _norm_text(tgt2).replace("-", "/")
+        out = []
+        for i in indices:
+            if blanks[i]:
                 continue
-        result.append(row)
+            nv = nums[i]
+            sv = None
+            if tgt != "":
+                if nv is not None and n_tgt is not None:
+                    if nv < n_tgt:
+                        continue
+                else:
+                    sv = norms[i].replace("-", "/")
+                    if sv < s_tgt:
+                        continue
+            if tgt2 != "":
+                if nv is not None and n_tgt2 is not None:
+                    if nv > n_tgt2:
+                        continue
+                else:
+                    if sv is None:
+                        sv = norms[i].replace("-", "/")
+                    if sv > s_tgt2:
+                        continue
+            out.append(i)
+        return out
+
+    out = []
+    for i in indices:
+        if blanks[i]:
+            continue
+        nv = nums[i]
+        if nv is not None and n_tgt is not None:
+            cmp_res = (nv > n_tgt) - (nv < n_tgt)
+        else:
+            sv = norms[i].replace("-", "/")
+            cmp_res = (sv > s_tgt) - (sv < s_tgt)
+        if (
+            (op == "gt" and cmp_res > 0)
+            or (op == "gte" and cmp_res >= 0)
+            or (op == "lt" and cmp_res < 0)
+            or (op == "lte" and cmp_res <= 0)
+        ):
+            out.append(i)
+    return out
+
+
+def _filter_rows(rows, rules, match="all", search="", row_cache=None):
+    q = _norm_text(search)
+    if not rules and not q:
+        return list(rows)
+    if not rows:
+        return []
+
+    fc = row_cache if (row_cache is not None and row_cache.rows is rows) else _RowFilterCache(rows)
+    ck = _filter_cache_key(rules, match, q)
+    cached = fc.results.get(ck)
+    if cached is not None:
+        return cached
+
+    n = len(rows)
+    if rules:
+        if match == "all":
+            matched_idx = list(range(n))
+            for r in rules:
+                matched_idx = _eval_rule_mask(fc, r, matched_idx)
+                if not matched_idx:
+                    break
+        else:
+            # match == "any": اتحاد اندیس‌های قوانین با حفظ ترتیب
+            all_idx = list(range(n))
+            if len(rules) == 1:
+                matched_idx = _eval_rule_mask(fc, rules[0], all_idx)
+            else:
+                seen = set()
+                for r in rules:
+                    seen.update(_eval_rule_mask(fc, r, all_idx))
+                matched_idx = sorted(seen)
+    else:
+        matched_idx = list(range(n))
+
+    if q and matched_idx:
+        hs = fc.get_haystacks()
+        matched_idx = [i for i in matched_idx if q in hs[i]]
+
+    result = [rows[i] for i in matched_idx]
+    fc.results[ck] = result
     return result
 
 
@@ -1425,7 +2311,16 @@ def _run_filtered_list(rows, ctx, config):
         for k in config["columns"]
         if k in all_cols
     ]
-    matched = _filter_rows(rows, config["rules"], config["match"], config["search"])
+    matched = _filter_rows(
+        rows,
+        config["rules"],
+        config["match"],
+        config["search"],
+        row_cache=ctx.get("row_cache"),
+    )
+    cur_wid = ctx.get("_current_widget_id")
+    if cur_wid is not None and isinstance(ctx.get("widget_rows"), dict):
+        ctx["widget_rows"][cur_wid] = matched
 
     sort_by = config["sort_by"]
     reverse = config["sort_dir"] == "desc"
@@ -1938,24 +2833,50 @@ def _compute_metrics(metrics, env):
 
 
 def _build_row_env(rows, tab, numeric=None):
-    """ساخت محیط عددی تجمیعی از سطرهای نرمال‌شده برای محاسبه متریک‌ها و KPI."""
+    """ساخت محیط عددی تجمیعی از سطرهای نرمال‌شده در یک پیمایش (سریع)."""
     numeric = numeric if numeric is not None else _field_refs(tab)
     env = {"record_count": len(rows)}
+    if not rows:
+        for ref in numeric:
+            if not _is_cross(ref):
+                env[f"{ref}__count"] = 0
+        return env
+
+    has_cross = any(k.startswith("cross.") for k in rows[0])
     for ref in numeric:
+        if _is_cross(ref) and not has_cross:
+            continue
         vals = _ref_values(rows, ref)
-        for stat in AGG_STATS:
-            v = _aggregate(vals, stat)
-            if v is not None:
-                env[f"{ref}__{stat}"] = v
+        cnt = 0
+        total = 0.0
+        mn = None
+        mx = None
+        for v in vals:
+            if isinstance(v, (int, float)) and not isinstance(v, bool):
+                fv = float(v)
+                cnt += 1
+                total += fv
+                if mn is None or fv < mn:
+                    mn = fv
+                if mx is None or fv > mx:
+                    mx = fv
+        env[f"{ref}__count"] = cnt
+        if cnt > 0:
+            env[f"{ref}__sum"] = total
+            env[f"{ref}__avg"] = total / cnt
+            env[f"{ref}__min"] = mn
+            env[f"{ref}__max"] = mx
     return env
 
 
-def _execute_report_on_rows(tab, report, rows, applied, tab_meta):
+def _execute_report_on_rows(tab, report, rows, applied, tab_meta, only_widget_ids=None):
     """اجرای مشترک متریک‌ها و ویجت‌ها روی سطرهای نرمال‌شده (مشترک بین تب و توقفات)."""
     prev_cache = getattr(tab, "_run_cache", None)
     tab._run_cache = {}
     try:
-        return _execute_report_on_rows_inner(tab, report, rows, applied, tab_meta)
+        return _execute_report_on_rows_inner(
+            tab, report, rows, applied, tab_meta, only_widget_ids=only_widget_ids
+        )
     finally:
         if prev_cache is None:
             try:
@@ -1966,7 +2887,7 @@ def _execute_report_on_rows(tab, report, rows, applied, tab_meta):
             tab._run_cache = prev_cache
 
 
-def _execute_report_on_rows_inner(tab, report, rows, applied, tab_meta):
+def _execute_report_on_rows_inner(tab, report, rows, applied, tab_meta, only_widget_ids=None):
     numeric = _field_refs(tab)
     labels = dict(numeric)
     for m in report.metrics or []:
@@ -1989,23 +2910,77 @@ def _execute_report_on_rows_inner(tab, report, rows, applied, tab_meta):
         "tab": tab,
         "env": full_env,
         "filters": applied,
+        "widget_results": {},
+        "widget_rows": {},
+        "row_cache": _RowFilterCache(rows),
     }
 
-    widgets = []
     metric_keys = [m.get("key") for m in (report.metrics or []) if isinstance(m, dict)]
-    for w in report.widgets.filter(is_active=True).order_by("order", "id"):
+    prefetched = getattr(report, "_prefetched_objects_cache", None)
+    if prefetched and "widgets" in prefetched:
+        active_widgets = sorted(
+            [w for w in prefetched["widgets"] if w.is_active],
+            key=lambda w: (w.order, w.id),
+        )
+    else:
+        active_widgets = list(report.widgets.filter(is_active=True).order_by("order", "id"))
+    by_id = {w.id: w for w in active_widgets}
+
+    # ترتیب توپولوژیکی اجرای ویجت‌ها: ویجت‌های مبدا همیشه پیش از نمودارهای وابسته اجرا می‌شوند
+    deps_map = {}
+    for w in active_widgets:
+        if w.widget_type == "chart":
+            deps_map[w.id] = [d for d in _extract_chart_widget_deps(w.config or {}) if d in by_id and d != w.id]
+        else:
+            deps_map[w.id] = []
+
+    exec_order = []
+    visit_state = {}
+
+    def _visit(wid):
+        st = visit_state.get(wid)
+        if st == 2:
+            return
+        if st == 1:
+            return  # جلوگیری از حلقه وابستگی
+        visit_state[wid] = 1
+        for d in deps_map.get(wid, []):
+            _visit(d)
+        visit_state[wid] = 2
+        exec_order.append(wid)
+
+    if only_widget_ids is not None:
+        target_set = set(only_widget_ids)
+        for w in active_widgets:
+            if w.id in target_set:
+                _visit(w.id)
+    else:
+        for w in active_widgets:
+            _visit(w.id)
+
+    computed_out = {}
+    for wid in exec_order:
+        w = by_id[wid]
         entry = WIDGET_TYPES.get(w.widget_type)
         if entry is None:
-            widgets.append(
-                {"id": w.id, "type": w.widget_type, "title": w.title,
-                 "error": f"نوع ویجت «{w.widget_type}» پشتیبانی نمی‌شود."}
-            )
+            computed_out[wid] = {
+                "id": w.id, "type": w.widget_type, "title": w.title,
+                "error": f"نوع ویجت «{w.widget_type}» پشتیبانی نمی‌شود.",
+            }
             continue
         try:
             cfg = validate_widget_config(
                 tab, w.widget_type, w.config or {}, metric_keys=metric_keys
             )
+            ctx["_current_widget_id"] = w.id
             data = entry["run"](rows, ctx, cfg)
+            ctx["widget_results"][w.id] = {
+                "id": w.id,
+                "type": w.widget_type,
+                "title": w.title,
+                "config": cfg,
+                "data": data,
+            }
             item_out = {
                 "id": w.id,
                 "type": w.widget_type,
@@ -2015,7 +2990,7 @@ def _execute_report_on_rows_inner(tab, report, rows, applied, tab_meta):
             }
             if isinstance(cfg, dict) and cfg.get("layout"):
                 item_out["layout"] = cfg["layout"]
-            widgets.append(item_out)
+            computed_out[wid] = item_out
         except (ValueError, FormulaError) as e:
             err_out = {
                 "id": w.id,
@@ -2026,7 +3001,10 @@ def _execute_report_on_rows_inner(tab, report, rows, applied, tab_meta):
             }
             if isinstance(w.config, dict) and w.config.get("layout"):
                 err_out["layout"] = w.config.get("layout")
-            widgets.append(err_out)
+            computed_out[wid] = err_out
+
+    # حفظ ترتیب نمایشی انتخاب‌شده توسط کاربر
+    widgets = [computed_out[w.id] for w in active_widgets if w.id in computed_out]
 
     return {
         "report": {
@@ -2041,18 +3019,33 @@ def _execute_report_on_rows_inner(tab, report, rows, applied, tab_meta):
     }
 
 
-def run_report(tab, report, base_qs, params):
+def run_report(tab, report, base_qs, params, only_widget_ids=None):
     """اجرای گزارش تب کارخانه: فیلتر → تجمیع → متریک‌ها → ویجت‌ها."""
     allowed = set(report.filters) if report.filters else set(ALLOWED_REPORT_FILTERS)
     params = dict(params.lists()) if hasattr(params, "lists") else dict(params or {})
     qs = _apply_params(base_qs.filter(tab=tab), params, allowed)
-    total = qs.count()
-    if total > REPORT_MAX_RECORDS:
+    tuples = list(
+        qs.order_by("-date_from", "-created_at")
+        .values_list(
+            "id",
+            "date_from",
+            "date_to",
+            "hour",
+            "line_id",
+            "line__name",
+            "contractor_id",
+            "contractor__name",
+            "inputs",
+            "outputs",
+            "note",
+        )[: REPORT_MAX_RECORDS + 1]
+    )
+    if len(tuples) > REPORT_MAX_RECORDS:
+        total = qs.count()
         raise ValueError(
             f"تعداد رکوردها ({total}) بیش از سقف گزارش ({REPORT_MAX_RECORDS}) است؛ بازه را محدود کنید."
         )
-    records = list(qs.select_related("line", "contractor").order_by("-date_from", "-created_at"))
-    rows = _record_rows(tab, records)
+    rows = _record_rows_from_tuples(tuples)
     applied = {}
     for k in sorted(allowed):
         v = _first(params.get(k))
@@ -2064,6 +3057,7 @@ def run_report(tab, report, base_qs, params):
         rows,
         applied,
         {"id": tab.id, "key": tab.key, "name": tab.name},
+        only_widget_ids=only_widget_ids,
     )
 
 
@@ -2258,7 +3252,7 @@ def _downtime_rows(logs):
     return rows
 
 
-def run_downtime_report(factory, report, base_qs, params):
+def run_downtime_report(factory, report, base_qs, params, only_widget_ids=None):
     """اجرای گزارش ویجت‌دار روی رکوردهای توقف خط تولید (DeviceLog)."""
     from .tab_search import apply_downtime_search
 
@@ -2269,12 +3263,15 @@ def run_downtime_report(factory, report, base_qs, params):
     if search_q:
         qs = apply_downtime_search(qs, search_q, search_field=_first(params.get("search_field")))
 
-    total = qs.count()
-    if total > REPORT_MAX_RECORDS:
+    logs = list(
+        qs.select_related("line", "shift", "device", "failure_cause")
+        .order_by("-date", "-id")[: REPORT_MAX_RECORDS + 1]
+    )
+    if len(logs) > REPORT_MAX_RECORDS:
+        total = qs.count()
         raise ValueError(
             f"تعداد رکوردها ({total}) بیش از سقف گزارش ({REPORT_MAX_RECORDS}) است؛ بازه را محدود کنید."
         )
-    logs = list(qs.select_related("line", "shift", "device", "failure_cause").order_by("-date", "-id"))
     rows = _downtime_rows(logs)
     applied = {}
     for k in sorted(allowed):
@@ -2289,6 +3286,7 @@ def run_downtime_report(factory, report, base_qs, params):
         rows,
         applied,
         {"id": 0, "key": "downtime", "name": "توقفات خط تولید"},
+        only_widget_ids=only_widget_ids,
     )
 
 

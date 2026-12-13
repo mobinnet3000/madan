@@ -51,6 +51,9 @@ api.interceptors.response.use(
     if ((error.config as any)?._trackLoading) {
       endDbRequest()
     }
+    if (axios.isCancel(error) || error?.code === 'ERR_CANCELED' || error?.name === 'CanceledError') {
+      return Promise.reject(error)
+    }
     if (error.response?.status === 401) {
       localStorage.removeItem(TOKEN_KEY)
     }

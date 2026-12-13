@@ -22,6 +22,7 @@ import {
   ClipboardPaste,
   X,
   Upload,
+  GripVertical,
 } from 'lucide-react'
 import { useFactory } from '../../store/FactoryContext'
 import { useAuth } from '../../store/AuthContext'
@@ -53,6 +54,12 @@ import type {
 } from '../../types'
 import FilteredListBuilder, { type FilteredListConfigState } from './FilteredListBuilder'
 import FlowsheetBuilder, { createEmptyFlowsheet, type FlowsheetConfigState } from './FlowsheetBuilder'
+import ChartWidgetEditor, {
+  hydrateChartConfig,
+  makeDefaultChartConfig,
+  serializeChartConfig,
+  type ChartConfigState,
+} from './ChartWidgetEditor'
 import FilterRuleEditor, { type FilterFieldOption } from './FilterRuleEditor'
 import KpiWidgetEditor, {
   buildKpiWidgetConfig,
@@ -165,10 +172,10 @@ export default function ReportBuilderPanel({
   const [wSortStat, setWSortStat] = useState('sum')
   const [wLimit, setWLimit] = useState(50)
   const [wIncludeTotal, setWIncludeTotal] = useState(true)
-  const [wChart, setWChart] = useState('bar')
-  const [wValueMode, setWValueMode] = useState<'count' | 'field'>('count')
-  const [wValueField, setWValueField] = useState('')
-  const [wValueStat, setWValueStat] = useState('sum')
+  const [wChartCfg, setWChartCfg] = useState<ChartConfigState>(() => makeDefaultChartConfig())
+  const [draggingWidgetId, setDraggingWidgetId] = useState<number | null>(null)
+  const [dragTarget, setDragTarget] = useState<{ id: number; pos: 'before' | 'after' } | null>(null)
+  const [reordering, setReordering] = useState(false)
   const [wFiltered, setWFiltered] = useState<FilteredListConfigState>({
     columns: [],
     rules: [],
@@ -549,19 +556,7 @@ export default function ReportBuilderPanel({
         edges: (c.edges as FlowsheetEdge[] | undefined) ?? [],
       })
     } else {
-      setWChart(String(c.chart ?? 'bar'))
-      setWGroupBy(String(c.group_by ?? 'date'))
-      setWGroupField(String(c.field ?? ''))
-      const v = c.value as { field?: string; stat?: string } | string | undefined
-      if (typeof v === 'string' || !v) {
-        setWValueMode('count')
-      } else {
-        setWValueMode('field')
-        setWValueField(v.field ?? '')
-        setWValueStat(v.stat ?? 'sum')
-      }
-      setWSort(String(c.sort ?? 'label_asc'))
-      setWLimit(Number(c.limit ?? 12))
+      setWChartCfg(hydrateChartConfig(c, numericRefs[0]?.ref ?? ''))
     }
     setEditorOpen(true)
     setTimeout(() => {
@@ -595,10 +590,7 @@ export default function ReportBuilderPanel({
     setWSortStat('sum')
     setWLimit(50)
     setWIncludeTotal(true)
-    setWChart('bar')
-    setWValueMode('count')
-    setWValueField(numericRefs[0]?.ref ?? '')
-    setWValueStat('sum')
+    setWChartCfg(makeDefaultChartConfig(numericRefs[0]?.ref ?? ''))
     setWFiltered({
       columns: [],
       rules: [],
@@ -654,13 +646,7 @@ export default function ReportBuilderPanel({
         edges: wFlowsheet.edges,
       }
     } else {
-      const cfg: Record<string, unknown> = {
-        chart: wChart, group_by: wGroupBy,
-        value: wValueMode === 'count' ? 'count' : { field: wValueField, stat: wValueStat },
-        sort: wSort, limit: wChart === 'pie' ? Math.min(wLimit, 12) : wLimit,
-      }
-      if (wGroupBy === 'field_value') cfg.field = wGroupField
-      baseCfg = cfg
+      baseCfg = serializeChartConfig(wChartCfg)
     }
 
     const layoutOut: Record<string, unknown> = {}
@@ -715,8 +701,27 @@ export default function ReportBuilderPanel({
     }
     if (wType === 'group_table' && wGroupBy === 'field_value' && !wGroupField) { notify('فیلد گروه‌بندی الزامی است', 'error'); return }
     if (wType === 'group_table' && wSort === 'value_desc' && !wSortField) { notify('sort_field برای مرتب‌سازی مقداری الزامی است', 'error'); return }
-    if (wType === 'chart' && wGroupBy === 'field_value' && !wGroupField) { notify('فیلد گروه‌بندی الزامی است', 'error'); return }
-    if (wType === 'chart' && wValueMode === 'field' && !wValueField) { notify('فیلد مقدار نمودار الزامی است', 'error'); return }
+    if (wType === 'chart') {
+      const sm = wChartCfg.source_mode
+      if ((sm === 'tab' || sm === 'widget_filtered') && wChartCfg.group_by === 'field_value' && !wChartCfg.field) {
+        notify('فیلد گروه‌بندی نمودار الزامی است', 'error'); return
+      }
+      if ((sm === 'tab' || sm === 'widget_filtered') && (wChartCfg.series.length === 0 || wChartCfg.series.some((s) => !s.field))) {
+        notify('فیلد همه سری‌های نمودار باید انتخاب شود', 'error'); return
+      }
+      if (sm === 'widget_kpi' && !wChartCfg.select_all_cards && wChartCfg.widget_items.length === 0) {
+        notify('حداقل یک کارت شاخص از ویجت‌های KPI انتخاب کنید', 'error'); return
+      }
+      if (sm === 'widget_kpi' && wChartCfg.select_all_cards && !wChartCfg.source_widget_id) {
+        notify('ویجت KPI مبدا را انتخاب کنید', 'error'); return
+      }
+      if ((sm === 'widget_table' || sm === 'widget_filtered') && !wChartCfg.source_widget_id) {
+        notify('ویجت مبدا را انتخاب کنید', 'error'); return
+      }
+      if (sm === 'widget_combine' && wChartCfg.combine_sources.length === 0) {
+        notify('حداقل یک ویجت منبع برای ترکیب انتخاب کنید', 'error'); return
+      }
+    }
     if (wType === 'flowsheet' && !wFlowsheet.nodes.length) { notify('حداقل یک تجهیز در فلوشیت لازم است', 'error'); return }
     setWSaving(true)
     try {
@@ -751,18 +756,100 @@ export default function ReportBuilderPanel({
     } catch (e: unknown) { notify(e instanceof Error ? e.message : 'خطا در حذف', 'error') }
   }
 
+  const reorderWidgets = async (orderedList: FactoryTabWidget[]) => {
+    if (!report) return
+    const nextWithOrder = orderedList.map((item, idx) => ({ ...item, order: idx }))
+    const changed = nextWithOrder.filter((item) => {
+      const prev = (report.widgets ?? []).find((x) => x.id === item.id)
+      return !prev || prev.order !== item.order
+    })
+    if (changed.length === 0) return
+
+    // بروزرسانی آنی در رابط کاربری (Optimistic UI)
+    setReports((prev) =>
+      prev.map((r) => (r.id === report.id ? { ...r, widgets: nextWithOrder } : r)),
+    )
+    setReordering(true)
+    try {
+      await Promise.all(
+        changed.map((item) =>
+          updateFactoryTabWidget(report.id, item.id, { order: item.order }),
+        ),
+      )
+      notify('ترتیب نمایش ویجت‌ها ذخیره شد')
+      onReportsChanged?.()
+    } catch (e: unknown) {
+      notify(e instanceof Error ? e.message : 'خطا در ذخیره ترتیب ویجت‌ها', 'error')
+      load()
+    } finally {
+      setReordering(false)
+    }
+  }
+
   const moveWidget = async (w: FactoryTabWidget, dir: -1 | 1) => {
     if (!report) return
-    const list = [...(report.widgets ?? [])].sort((a, b) => a.order - b.order)
+    const list = [...(report.widgets ?? [])].sort((a, b) => a.order - b.order || a.id - b.id)
     const idx = list.findIndex((x) => x.id === w.id)
-    const other = list[idx + dir]
-    if (!other) return
-    try {
-      await updateFactoryTabWidget(report.id, w.id, { order: other.order })
-      await updateFactoryTabWidget(report.id, other.id, { order: w.order })
-      load()
-      onReportsChanged?.()
-    } catch (e: unknown) { notify(e instanceof Error ? e.message : 'خطا در جابه‌جایی', 'error') }
+    const targetIdx = idx + dir
+    if (idx < 0 || targetIdx < 0 || targetIdx >= list.length) return
+    const next = [...list]
+    const [moved] = next.splice(idx, 1)
+    next.splice(targetIdx, 0, moved)
+    await reorderWidgets(next)
+  }
+
+  const startDragWidget = (e: React.PointerEvent, widgetId: number) => {
+    if (!canManage || !report || reordering) return
+    if (e.button !== 0 && e.pointerType === 'mouse') return
+    e.preventDefault()
+
+    setDraggingWidgetId(widgetId)
+    let latestTarget: { id: number; pos: 'before' | 'after' } | null = null
+
+    const onMove = (ev: PointerEvent) => {
+      const el = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('[data-widget-id]') as HTMLElement | null
+      if (!el) return
+      const tid = Number(el.getAttribute('data-widget-id'))
+      if (!tid || Number.isNaN(tid)) return
+      const rect = el.getBoundingClientRect()
+      const pos: 'before' | 'after' = ev.clientY < rect.top + rect.height / 2 ? 'before' : 'after'
+      if (!latestTarget || latestTarget.id !== tid || latestTarget.pos !== pos) {
+        latestTarget = { id: tid, pos }
+        setDragTarget(latestTarget)
+      }
+    }
+
+    const cleanup = () => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onCancel)
+      setDraggingWidgetId(null)
+      setDragTarget(null)
+    }
+
+    const onUp = () => {
+      const target = latestTarget
+      cleanup()
+      if (!target || target.id === widgetId) return
+      const list = [...(report.widgets ?? [])].sort((a, b) => a.order - b.order || a.id - b.id)
+      const fromIdx = list.findIndex((x) => x.id === widgetId)
+      if (fromIdx < 0) return
+      const next = [...list]
+      const [moved] = next.splice(fromIdx, 1)
+      const toBaseIdx = next.findIndex((x) => x.id === target.id)
+      if (toBaseIdx < 0) return
+      const insertAt = target.pos === 'after' ? toBaseIdx + 1 : toBaseIdx
+      next.splice(insertAt, 0, moved)
+      void reorderWidgets(next)
+    }
+
+    const onCancel = () => {
+      cleanup()
+    }
+
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onCancel)
   }
 
   const copyWidget = (w: FactoryTabWidget) => {
@@ -1173,19 +1260,41 @@ export default function ReportBuilderPanel({
                   const typeInfo = WIDGET_TYPES.find((t) => t.value === w.widget_type)
                   const lay = (w.config?.layout as WidgetLayoutConfig | undefined) ?? {}
                   const parentWidget = lay.parent_id ? sortedWidgets.find((x) => x.id === lay.parent_id) : null
+                  const orderPos = sortedWidgets.findIndex((x) => x.id === w.id) + 1
+                  const isDragging = draggingWidgetId === w.id
+                  const isDropBefore = dragTarget?.id === w.id && dragTarget.pos === 'before' && draggingWidgetId !== w.id
+                  const isDropAfter = dragTarget?.id === w.id && dragTarget.pos === 'after' && draggingWidgetId !== w.id
                   return (
                     <div
                       key={w.id}
+                      data-widget-id={w.id}
                       style={depth > 0 ? { marginRight: `${depth * 24}px` } : undefined}
-                      className={`flex flex-wrap items-center justify-between gap-2 rounded-2xl border p-3 transition ${
+                      className={`relative flex flex-wrap items-center justify-between gap-2 rounded-2xl border p-3 transition ${
                         depth > 0 ? 'border-r-4 border-r-brand-400 ' : ''
                       }${
-                        w.is_active === false
-                          ? 'border-dashed border-slate-300 bg-slate-50/50 opacity-60 dark:border-slate-700 dark:bg-slate-800/30'
-                          : 'border-ink-100 bg-white shadow-2xs hover:border-brand-200 dark:border-slate-700 dark:bg-slate-900/80'
+                        isDragging
+                          ? 'scale-[0.99] opacity-60 ring-2 ring-brand-500 border-brand-400 bg-brand-50/40 dark:bg-brand-950/30 '
+                          : w.is_active === false
+                            ? 'border-dashed border-slate-300 bg-slate-50/50 opacity-60 dark:border-slate-700 dark:bg-slate-800/30 '
+                            : 'border-ink-100 bg-white shadow-2xs hover:border-brand-200 dark:border-slate-700 dark:bg-slate-900/80 '
+                      }${
+                        isDropBefore ? 'border-t-2 border-t-brand-500 ' : ''
+                      }${
+                        isDropAfter ? 'border-b-2 border-b-brand-500 ' : ''
                       }`}
                     >
                       <div className="flex flex-wrap items-center gap-2">
+                        {canManage && (
+                          <button
+                            type="button"
+                            onPointerDown={(e) => startDragWidget(e, w.id)}
+                            className="flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-1.5 text-slate-500 cursor-grab active:cursor-grabbing hover:border-brand-300 hover:bg-brand-50/60 hover:text-brand-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400 touch-none select-none"
+                            title="نگه دارید و به بالا یا پایین بکشید تا ترتیب نمایش تغییر کند"
+                          >
+                            <GripVertical className="h-4 w-4" />
+                            <span className="font-mono text-[10px] font-bold">#{orderPos}</span>
+                          </button>
+                        )}
                         {depth > 0 && (
                           <span className="text-[11px] font-bold text-brand-600 dark:text-brand-400">↳</span>
                         )}
@@ -1493,19 +1602,21 @@ export default function ReportBuilderPanel({
               </div>
             )}
 
-            {/* جدول گروه‌بندی یا نمودار */}
-            {(wType === 'group_table' || wType === 'chart') && (
+            {/* ویجت نمودار تحلیلی */}
+            {wType === 'chart' && (
+              <ChartWidgetEditor
+                value={wChartCfg}
+                onChange={setWChartCfg}
+                numericRefs={numericRefs}
+                catRefs={catRefs}
+                allFilterFields={allFilterFields}
+                availableWidgets={sortedWidgets.filter((x) => x.id !== editingWidget?.id)}
+              />
+            )}
+
+            {/* جدول گروه‌بندی */}
+            {wType === 'group_table' && (
               <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                {wType === 'chart' && (
-                  <div>
-                    <label className="label">نوع نمودار</label>
-                    <select className="input" value={wChart} onChange={(e) => setWChart(e.target.value)}>
-                      <option value="bar">میله‌ای (Bar)</option>
-                      <option value="line">خطی (Line)</option>
-                      <option value="pie">دایره‌ای (Pie)</option>
-                    </select>
-                  </div>
-                )}
                 <div>
                   <label className="label">مبنای گروه‌بندی</label>
                   <select className="input" value={wGroupBy} onChange={(e) => setWGroupBy(e.target.value)}>
@@ -1524,62 +1635,33 @@ export default function ReportBuilderPanel({
                     </select>
                   </div>
                 )}
-                {wType === 'chart' ? (
-                  <>
-                    <div>
-                      <label className="label">مقدار نمودار</label>
-                      <select className="input" value={wValueMode} onChange={(e) => setWValueMode(e.target.value as 'count' | 'field')}>
-                        <option value="count">تعداد رکورد</option>
-                        <option value="field">آمار یک فیلد</option>
-                      </select>
+                <>
+                  <div className="sm:col-span-2">
+                    <label className="label">فیلدهای جدول (خالی = همه)</label>
+                    <div className="flex max-h-32 flex-wrap gap-1.5 overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 dark:border-slate-700 dark:bg-slate-900">
+                      {numericRefs.map((r) => (
+                        <label key={r.ref} className="flex cursor-pointer items-center gap-1 rounded-lg border px-2 py-1 text-xs text-slate-600 dark:border-slate-700 dark:text-slate-300">
+                          <input type="checkbox" className="hidden" checked={wFields.includes(r.ref)} onChange={() => toggle(wFields, r.ref, setWFields)} />
+                          <span className={wFields.includes(r.ref) ? 'font-bold text-brand-600' : ''}>{r.label}</span>
+                        </label>
+                      ))}
                     </div>
-                    {wValueMode === 'field' && (
-                      <>
-                        <div>
-                          <label className="label">فیلد مقدار</label>
-                          <select className="input" value={wValueField} onChange={(e) => setWValueField(e.target.value)}>
-                            <option value="">انتخاب فیلد...</option>
-                            {numericRefs.map((r) => <option key={r.ref} value={r.ref}>{r.label}</option>)}
-                          </select>
-                        </div>
-                        <div>
-                          <label className="label">تجمیع مقدار</label>
-                          <select className="input" value={wValueStat} onChange={(e) => setWValueStat(e.target.value)}>
-                            {AGGS.map((a) => <option key={a} value={a}>{AGG_LABEL[a]}</option>)}
-                          </select>
-                        </div>
-                      </>
-                    )}
-                  </>
-                ) : (
-                  <>
-                    <div className="sm:col-span-2">
-                      <label className="label">فیلدهای جدول (خالی = همه)</label>
-                      <div className="flex max-h-32 flex-wrap gap-1.5 overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 dark:border-slate-700 dark:bg-slate-900">
-                        {numericRefs.map((r) => (
-                          <label key={r.ref} className="flex cursor-pointer items-center gap-1 rounded-lg border px-2 py-1 text-xs text-slate-600 dark:border-slate-700 dark:text-slate-300">
-                            <input type="checkbox" className="hidden" checked={wFields.includes(r.ref)} onChange={() => toggle(wFields, r.ref, setWFields)} />
-                            <span className={wFields.includes(r.ref) ? 'font-bold text-brand-600' : ''}>{r.label}</span>
-                          </label>
-                        ))}
-                      </div>
+                  </div>
+                  <div>
+                    <label className="label">تجمیع‌ها</label>
+                    <div className="flex flex-wrap gap-1.5">
+                      {AGGS.map((a) => (
+                        <label key={a} className="flex cursor-pointer items-center gap-1 rounded-lg border px-2 py-1 text-xs text-slate-600 dark:border-slate-700 dark:text-slate-300">
+                          <input type="checkbox" className="hidden" checked={wStats.includes(a)} onChange={() => toggle(wStats, a, setWStats)} />
+                          <span className={wStats.includes(a) ? 'font-bold text-brand-600' : ''}>{AGG_LABEL[a]}</span>
+                        </label>
+                      ))}
                     </div>
-                    <div>
-                      <label className="label">تجمیع‌ها</label>
-                      <div className="flex flex-wrap gap-1.5">
-                        {AGGS.map((a) => (
-                          <label key={a} className="flex cursor-pointer items-center gap-1 rounded-lg border px-2 py-1 text-xs text-slate-600 dark:border-slate-700 dark:text-slate-300">
-                            <input type="checkbox" className="hidden" checked={wStats.includes(a)} onChange={() => toggle(wStats, a, setWStats)} />
-                            <span className={wStats.includes(a) ? 'font-bold text-brand-600' : ''}>{AGG_LABEL[a]}</span>
-                          </label>
-                        ))}
-                      </div>
-                    </div>
-                    <label className="flex items-center gap-1.5 text-xs text-ink-600 dark:text-slate-300">
-                      <input type="checkbox" checked={wIncludeTotal} onChange={(e) => setWIncludeTotal(e.target.checked)} /> نمایش ردیف جمع کل
-                    </label>
-                  </>
-                )}
+                  </div>
+                  <label className="flex items-center gap-1.5 text-xs text-ink-600 dark:text-slate-300">
+                    <input type="checkbox" checked={wIncludeTotal} onChange={(e) => setWIncludeTotal(e.target.checked)} /> نمایش ردیف جمع کل
+                  </label>
+                </>
                 <div>
                   <label className="label">مرتب‌سازی</label>
                   <select className="input" value={wSort} onChange={(e) => setWSort(e.target.value)}>
@@ -1588,7 +1670,7 @@ export default function ReportBuilderPanel({
                     <option value="value_desc">مقدار (نزولی)</option>
                   </select>
                 </div>
-                {wType === 'group_table' && wSort === 'value_desc' && (
+                {wSort === 'value_desc' && (
                   <>
                     <div>
                       <label className="label">فیلد مرتب‌سازی</label>
@@ -1607,7 +1689,7 @@ export default function ReportBuilderPanel({
                 )}
                 <div>
                   <label className="label">سقف تعداد نمایش (Limit)</label>
-                  <input type="number" className="input" min={1} max={wType === 'chart' ? 100 : 200} value={wLimit} onChange={(e) => setWLimit(Number(e.target.value))} />
+                  <input type="number" className="input" min={1} max={200} value={wLimit} onChange={(e) => setWLimit(Number(e.target.value))} />
                 </div>
               </div>
             )}

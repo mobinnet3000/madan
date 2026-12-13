@@ -506,7 +506,7 @@ export default function FilteredListWidget({
                       <>
                         <div className="fixed inset-0 z-30" onClick={() => setOpenMenuCol(null)} />
                         <div
-                          className="absolute right-0 top-full z-40 mt-1 w-[min(18rem,calc(100vw-2rem))] rounded-2xl border border-slate-200 bg-white p-3 text-right font-normal shadow-xl dark:border-slate-700 dark:bg-slate-900"
+                          className="absolute right-0 top-full z-40 mt-1 w-72 rounded-2xl border border-slate-200 bg-white p-3 text-right font-normal shadow-xl dark:border-slate-700 dark:bg-slate-900"
                           onClick={(e) => e.stopPropagation()}
                         >
                           <div className="mb-2 flex items-center justify-between border-b border-slate-100 pb-2 dark:border-slate-800">

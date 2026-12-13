@@ -3,8 +3,11 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework import status
 from rest_framework.authtoken.models import Token
+from datetime import datetime, time
 from django.contrib.auth import authenticate
 from django.contrib.auth.models import User
+from django.db.models import Q
+from django.utils import timezone
 
 from .models import ActivityLog, UserProfile
 from .serializers import UserProfileSerializer, LoginSerializer, ActivityLogSerializer, ManageUserSerializer
@@ -15,7 +18,7 @@ from .permissions import (
     filter_custom_permissions_for_factory,
     require_permission, restricted_codes_for_low_roles,
 )
-from .services import log_activity, ensure_profile, get_user_factory
+from .services import build_field_diff, log_activity, ensure_profile, get_user_factory
 from core.pagination import StandardPagination
 
 
@@ -33,7 +36,17 @@ def login_view(request):
 
     token, _ = Token.objects.get_or_create(user=user)
     ensure_profile(user)
-    log_activity(user, 'login', 'حساب کاربری', user.username, request)
+    full = (user.get_full_name() or '').strip()
+    log_activity(
+        user,
+        'login',
+        'حساب کاربری',
+        user.username,
+        request,
+        description=f'ورود موفق کاربر «{full or user.username}» به سامانه',
+        factory=user.profile.factory if hasattr(user, 'profile') else None,
+        details={'role': user.profile.get_role_display() if hasattr(user, 'profile') else ''},
+    )
     return Response({'token': token.key, 'user': UserProfileSerializer(user.profile).data})
 
 
@@ -49,7 +62,16 @@ def me_view(request):
 def logout_view(request):
     if request.auth:
         request.auth.delete()
-    log_activity(request.user, 'logout', 'حساب کاربری', request.user.username, request)
+    full = (request.user.get_full_name() or '').strip()
+    log_activity(
+        request.user,
+        'logout',
+        'حساب کاربری',
+        request.user.username,
+        request,
+        description=f'خروج کاربر «{full or request.user.username}» از سامانه',
+        factory=request.user.profile.factory if hasattr(request.user, 'profile') else None,
+    )
     return Response({'detail': 'خروج با موفقیت انجام شد.'})
 
 
@@ -59,24 +81,55 @@ class ActivityLogPagination(StandardPagination):
 
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
+@require_permission('activity.view')
 def activity_logs_view(request):
-    qs = ActivityLog.objects.all().select_related('user', 'factory')
+    qs = ActivityLog.objects.all().select_related('user', 'user__profile', 'factory')
     user = request.user
     factory = get_user_factory(user)
 
-    if factory is None and not user.is_superuser:
-        profile = getattr(user, 'profile', None)
-        if profile and profile.role != 'admin':
-            qs = qs.none()
-    elif factory is not None:
+    if factory is not None:
         qs = qs.filter(factory=factory)
 
-    model = request.query_params.get('model')
-    action = request.query_params.get('action')
+    model = (request.query_params.get('model') or '').strip()
+    action = (request.query_params.get('action') or '').strip()
+    username = (request.query_params.get('username') or '').strip()
+    search = (request.query_params.get('search') or '').strip()
+    date_from = (request.query_params.get('date_from') or '').strip()
+    date_to = (request.query_params.get('date_to') or '').strip()
+
     if model:
         qs = qs.filter(model_name=model)
     if action:
         qs = qs.filter(action=action)
+    if username:
+        qs = qs.filter(user__username__icontains=username)
+    if search:
+        qs = qs.filter(
+            Q(user__username__icontains=search)
+            | Q(user__first_name__icontains=search)
+            | Q(user__last_name__icontains=search)
+            | Q(model_name__icontains=search)
+            | Q(object_repr__icontains=search)
+            | Q(description__icontains=search)
+            | Q(ip__icontains=search)
+            | Q(factory__name__icontains=search)
+        )
+
+    tz = timezone.get_current_timezone()
+    if date_from:
+        try:
+            d_from = datetime.strptime(date_from, '%Y-%m-%d').date()
+            start_dt = timezone.make_aware(datetime.combine(d_from, time.min), tz)
+            qs = qs.filter(timestamp__gte=start_dt)
+        except ValueError:
+            pass
+    if date_to:
+        try:
+            d_to = datetime.strptime(date_to, '%Y-%m-%d').date()
+            end_dt = timezone.make_aware(datetime.combine(d_to, time.max), tz)
+            qs = qs.filter(timestamp__lte=end_dt)
+        except ValueError:
+            pass
 
     paginator = ActivityLogPagination()
     page = paginator.paginate_queryset(qs, request)
@@ -209,6 +262,17 @@ def user_update_view(request, uid):
     data = request.data
     u = target.user
 
+    before_snap = {
+        'first_name': u.first_name,
+        'last_name': u.last_name,
+        'email': u.email,
+        'is_active': 'فعال' if u.is_active else 'غیرفعال',
+        'role': target.get_role_display(),
+        'factory': target.factory.name if target.factory else 'همه کارخانه‌ها',
+        'phone': target.phone,
+        'permissions': target.permissions or {},
+    }
+
     role = data.get('role')
     if role and role not in _allowed_roles(request.user):
         return Response({'detail': 'تعیین این نقش برای شما مجاز نیست.'}, status=status.HTTP_403_FORBIDDEN)
@@ -227,7 +291,8 @@ def user_update_view(request, uid):
             setattr(u, field, (data.get(field) or '')[:254])
     if 'is_active' in data:
         u.is_active = bool(data.get('is_active'))
-    if data.get('password'):
+    password_changed = bool(data.get('password'))
+    if password_changed:
         u.set_password(str(data.get('password')))
     u.save()
 
@@ -240,8 +305,46 @@ def user_update_view(request, uid):
     elif factory_id is not None:
         target.permissions = filter_custom_permissions_for_factory(target.permissions, target.factory_id)
     target.save()
+    target.refresh_from_db()
 
-    log_activity(request.user, 'update', 'کاربر', target.user.username, request, 'به‌روزرسانی پروفایل/دسترسی‌ها')
+    after_snap = {
+        'first_name': u.first_name,
+        'last_name': u.last_name,
+        'email': u.email,
+        'is_active': 'فعال' if u.is_active else 'غیرفعال',
+        'role': target.get_role_display(),
+        'factory': target.factory.name if target.factory else 'همه کارخانه‌ها',
+        'phone': target.phone,
+        'permissions': target.permissions or {},
+    }
+    diff = build_field_diff(
+        before_snap,
+        after_snap,
+        labels={
+            'first_name': 'نام',
+            'last_name': 'نام خانوادگی',
+            'email': 'ایمیل',
+            'is_active': 'وضعیت حساب',
+            'role': 'نقش',
+            'factory': 'کارخانه',
+            'phone': 'شماره تماس',
+            'permissions': 'دسترسی‌های سفارشی',
+        },
+    )
+    if password_changed:
+        diff.append({'key': 'password', 'field': 'رمز عبور', 'old': '••••', 'new': 'تغییر یافت'})
+    changed_names = '، '.join(c['field'] for c in diff[:5])
+    desc = f'ویرایش کاربر «{target.user.username}» ({changed_names})' if changed_names else f'به‌روزرسانی پروفایل کاربر «{target.user.username}»'
+    log_activity(
+        request.user,
+        'update',
+        'کاربر',
+        target.user.username,
+        request,
+        description=desc,
+        factory=target.factory,
+        details={'changes': diff},
+    )
     return Response(ManageUserSerializer(target).data)
 
 

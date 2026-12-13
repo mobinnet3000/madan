@@ -6,7 +6,6 @@ import {
   RefreshCw,
   LogOut,
   User as UserIcon,
-  Menu,
   Home,
   FolderOpen,
   LayoutGrid,
@@ -24,7 +23,7 @@ import { getVisibleNavigation } from './navConfig'
 import { tabIcon } from '../../utils/tabIcons'
 import MadanTrapezoidLogo from './MadanTrapezoidLogo'
 
-export default function Topbar({ onMenuClick }: { onMenuClick: () => void }) {
+export default function Topbar() {
   const { factories, selectedFactory, setSelectedFactoryId, reload, loading } = useFactory()
   const { user, logout } = useAuth()
   const location = useLocation()
@@ -125,16 +124,8 @@ export default function Topbar({ onMenuClick }: { onMenuClick: () => void }) {
       {/* 1. نوار ابزار بالایی (انتخاب کارخانه، دسترسی‌های سیستم، تغییر تم، رفرش، پروفایل کاربر) */}
       <div className="relative z-30 border-b border-[#e4ddd2] bg-[#f7f3ee]/95 px-3 py-1.5 backdrop-blur-xl dark:border-slate-800 dark:bg-slate-950/95 sm:px-6 transition-colors duration-200">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-2">
-          {/* راست: دکمه منو موبایل + کارخانه */}
+          {/* راست: کارخانه */}
           <div className="flex items-center gap-2 min-w-0">
-            <button
-              onClick={onMenuClick}
-              className="rounded-xl p-1.5 text-slate-600 hover:bg-slate-200/60 lg:hidden dark:text-slate-300 dark:hover:bg-slate-800"
-              aria-label="منو"
-            >
-              <Menu className="h-5 w-5" />
-            </button>
-
             <div className="flex items-center gap-2 min-w-0">
               {user?.role === 'admin' && factories.length > 0 ? (
                 <div className="relative">
@@ -168,7 +159,7 @@ export default function Topbar({ onMenuClick }: { onMenuClick: () => void }) {
           {/* چپ: منوی مدیریت + تغییر تم (روز/شب) + رفرش + منوی کاربر */}
           <div className="flex items-center gap-1.5 shrink-0">
             {hasManagementMenu && (
-              <div ref={manageRef} className="relative hidden lg:block">
+              <div ref={manageRef} className="relative">
                 <button
                   onClick={() => setManageMenuOpen((v) => !v)}
                   className={classNames(
@@ -313,68 +304,6 @@ export default function Topbar({ onMenuClick }: { onMenuClick: () => void }) {
           </div>
         </div>
       </div>
-
-      {/* نوار تب‌های فرعی برای موبایل */}
-      {activeParent && (
-        <div
-          className="flex items-center gap-1.5 overflow-x-auto no-scrollbar border-b border-[#0f1821]/10 px-3 py-2 lg:hidden"
-          style={{
-            background: 'linear-gradient(90deg, #f59e0b 0%, #efa73f 50%, #f59e0b 100%)',
-          }}
-        >
-          <NavLink
-            to={`/parent-tabs/${activeParent.id}`}
-            end
-            className={({ isActive }) =>
-              classNames(
-                'flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-black transition whitespace-nowrap',
-                isActive
-                  ? 'bg-[#0f1821] text-[#efa73f] shadow-sm'
-                  : 'text-[#0f1821] bg-black/5 hover:bg-black/10',
-              )
-            }
-          >
-            <LayoutGrid className="h-3.5 w-3.5" />
-            <span>{activeParent.name}</span>
-          </NavLink>
-          {activeParentChildren.map((child) => {
-            const CIcon = tabIcon(child.icon)
-            return (
-              <NavLink
-                key={child.id}
-                to={`/factory-tabs/${child.id}`}
-                className={({ isActive }) =>
-                  classNames(
-                    'flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-extrabold transition whitespace-nowrap',
-                    isActive
-                      ? 'bg-[#0f1821] text-[#efa73f] shadow-sm'
-                      : 'text-[#0f1821] bg-black/5 hover:bg-black/10',
-                  )
-                }
-              >
-                <CIcon className="h-3.5 w-3.5 shrink-0" />
-                <span>{child.name}</span>
-              </NavLink>
-            )
-          })}
-          {(activeParent.key === 'processing' || activeParent.name === 'فرآوری') && canLogs && (
-            <NavLink
-              to="/logs"
-              className={({ isActive }) =>
-                classNames(
-                  'flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-extrabold transition whitespace-nowrap',
-                  isActive
-                    ? 'bg-[#0f1821] text-[#efa73f] shadow-sm'
-                    : 'text-[#0f1821] bg-black/5 hover:bg-black/10',
-                )
-              }
-            >
-              <ClipboardList className="h-3.5 w-3.5 shrink-0" />
-              <span>توقفات خط تولید</span>
-            </NavLink>
-          )}
-        </div>
-      )}
 
       {/* 2. نوار منوی کهربایی اصلی الهام‌گرفته از تصاویر با سایه زیر کل نوار و ذوزنقه */}
       <div
