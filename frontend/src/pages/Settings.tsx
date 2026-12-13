@@ -16,6 +16,7 @@ import {
   deleteParentTab,
   deletePdfTemplate,
   exportFactoryTabJson,
+  getFactoryTabTypes,
   getFactoryTabs,
   getParentTabs,
   getPdfTemplates,
@@ -25,7 +26,8 @@ import {
   updatePdfTemplate,
 } from '../api/factoryTabs'
 import { TabIconBadge } from '../components/factoryTabs/TabSettingsPanel'
-import { FACTORY_TAB_ICONS, type FactoryTabFull, type FactoryTabIcon, type ParentTabFull, type PdfReportTemplate } from '../types'
+import { getTabTypeBadge, listRegisteredTabModules } from '../tabModules/registry'
+import { FACTORY_TAB_ICONS, type FactoryTabFull, type FactoryTabIcon, type FactoryTabTypeMeta, type ParentTabFull, type PdfReportTemplate } from '../types'
 
 type Tab = 'factories' | 'lines' | 'shifts' | 'org' | 'attrs' | 'tabs' | 'pdf'
 type FactoryRow = { id: number; name: string; address: string }
@@ -251,12 +253,31 @@ function TabsSettingsTab({ notify, reload }: any) {
   const { user, refreshUser } = useAuth()
   const [parentTabs, setParentTabs] = useState<ParentTabFull[]>([])
   const [childTabs, setChildTabs] = useState<FactoryTabFull[]>([])
+  const [tabTypes, setTabTypes] = useState<FactoryTabTypeMeta[]>(() =>
+    listRegisteredTabModules().map((m, idx) => ({
+      key: m.key,
+      label: m.label,
+      badge_label: m.badgeLabel,
+      description: m.description,
+      default_icon: m.key === 'downtime' ? 'clipboard-list' : 'layers',
+      default_color: m.key === 'downtime' ? 'rose' : 'slate',
+      order: idx * 10,
+      capabilities: {},
+      default_type_config: {},
+    })),
+  )
   const [loadingTabs, setLoadingTabs] = useState(false)
 
   // Child tab modal
   const [open, setOpen] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [form, setForm] = useState({ name: '', key: '', description: '', parent: '' })
+  const [form, setForm] = useState<{ name: string; key: string; description: string; parent: string; tab_type: string }>({
+    name: '',
+    key: '',
+    description: '',
+    parent: '',
+    tab_type: 'simple',
+  })
 
   // Parent tab modal
   const [parentModalOpen, setParentModalOpen] = useState(false)
@@ -285,12 +306,16 @@ function TabsSettingsTab({ notify, reload }: any) {
     if (!selectedFactory) return
     setLoadingTabs(true)
     try {
-      const [pts, cts] = await Promise.all([
+      const [pts, cts, typesRes] = await Promise.all([
         getParentTabs({ factory: selectedFactory.id }),
         getFactoryTabs({ factory: selectedFactory.id }),
+        getFactoryTabTypes().catch(() => null),
       ])
       setParentTabs(pts)
       setChildTabs(cts)
+      if (typesRes && typesRes.length > 0) {
+        setTabTypes(typesRes)
+      }
     } catch (e: any) {
       notify(e.message, 'error')
     } finally {
@@ -488,22 +513,33 @@ function TabsSettingsTab({ notify, reload }: any) {
   const submitChild = async () => {
     if (!form.name.trim()) { notify('نام تب الزامی است', 'error'); return }
     if (!form.key.trim()) { notify('کلید تب الزامی است', 'error'); return }
+    const selectedTypeMeta = tabTypes.find((tt) => tt.key === form.tab_type)
+    const isDowntime = form.tab_type === 'downtime'
     setSaving(true)
     try {
       await createFactoryTab({
         factory: selectedFactory.id,
         parent: form.parent ? Number(form.parent) : null,
-        key: form.key.trim(), name: form.name.trim(), description: form.description,
-        record_type: 'range',
+        tab_type: form.tab_type || 'simple',
+        type_config: selectedTypeMeta?.default_type_config ?? {},
+        icon: selectedTypeMeta?.default_icon ?? (isDowntime ? 'clipboard-list' : 'layers'),
+        color: selectedTypeMeta?.default_color ?? (isDowntime ? 'rose' : 'slate'),
+        key: form.key.trim(),
+        name: form.name.trim(),
+        description: form.description,
+        record_type: isDowntime ? 'daily' : 'range',
         line_mode: 'required',
-        contractor_mode: 'optional',
+        contractor_mode: isDowntime ? 'disabled' : 'optional',
         hour_mode: 'disabled',
         require_line: true,
         contractor_required: false,
-        order: childTabs.length, is_active: true, inputs: [], outputs: [],
+        order: childTabs.length,
+        is_active: true,
+        ...(isDowntime ? {} : { inputs: [], outputs: [] }),
       })
       notify('تب بچه ساخته شد؛ تنظیمات آن را از صفحه خود تب انجام دهید')
-      setOpen(false); setForm({ name: '', key: '', description: '', parent: '' })
+      setOpen(false)
+      setForm({ name: '', key: '', description: '', parent: '', tab_type: 'simple' })
       await loadAll()
       reload()
       refreshUser()
@@ -627,11 +663,16 @@ function TabsSettingsTab({ notify, reload }: any) {
               تب‌های دسته‌بندی‌نشده ({uncategorized.length}) — برای انتقال، تب مادر را انتخاب کنید:
             </div>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              {uncategorized.map((t) => (
+              {uncategorized.map((t) => {
+                const badge = getTabTypeBadge(t.tab_type)
+                return (
                 <div key={t.id} className="flex items-center justify-between gap-2 rounded-xl border border-amber-200/80 bg-white px-3 py-2 dark:border-slate-700 dark:bg-slate-900">
                   <Link to={`/factory-tabs/${t.id}`} className="flex items-center gap-2 min-w-0 font-bold text-xs text-ink-800 hover:text-brand-600 dark:text-slate-200">
                     <TabIconBadge icon={t.icon} color={t.color} className="h-3.5 w-3.5" />
                     <span className="truncate">{t.name}</span>
+                    <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${badge.className}`}>
+                      {t.tab_type_badge || badge.label}
+                    </span>
                   </Link>
                   {canManage && (
                     <div className="flex items-center gap-1.5">
@@ -658,7 +699,8 @@ function TabsSettingsTab({ notify, reload }: any) {
                     </div>
                   )}
                 </div>
-              ))}
+                )
+              })}
             </div>
           </div>
         )}
@@ -680,11 +722,16 @@ function TabsSettingsTab({ notify, reload }: any) {
                   <div className="text-[11px] text-slate-400">تبی در این دسته قرار ندارد.</div>
                 ) : (
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    {children.map((t) => (
+                    {children.map((t) => {
+                      const badge = getTabTypeBadge(t.tab_type)
+                      return (
                       <div key={t.id} className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2 dark:border-slate-700 dark:bg-slate-800/50">
                         <Link to={`/factory-tabs/${t.id}`} className="flex items-center gap-2 min-w-0 text-xs font-bold text-ink-700 hover:text-brand-600 dark:text-slate-200">
                           <TabIconBadge icon={t.icon} color={t.color} className="h-3.5 w-3.5" />
                           <span className="truncate">{t.name}</span>
+                          <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${badge.className}`}>
+                            {t.tab_type_badge || badge.label}
+                          </span>
                           <Settings2 className="h-3 w-3 shrink-0 opacity-50" />
                         </Link>
                         {canManage && (
@@ -708,11 +755,12 @@ function TabsSettingsTab({ notify, reload }: any) {
                                   {p.name}{!p.is_active ? ' (غیرفعال)' : ''}
                                 </option>
                               ))}
-                            </select>
-                          </div>
-                        )}
-                      </div>
-                    ))}
+                              </select>
+                            </div>
+                          )}
+                        </div>
+                      )
+                    })}
                   </div>
                 )}
               </div>
@@ -726,6 +774,37 @@ function TabsSettingsTab({ notify, reload }: any) {
         footer={<><button className="btn-ghost" onClick={() => setOpen(false)}>انصراف</button><button className="btn-primary" onClick={submitChild} disabled={saving}><Save className="h-4 w-4" /> {saving ? '...' : 'ساخت تب'}</button></>}>
         <div className="space-y-3">
           <div>
+            <label className="label">نوع تب بچه (ماژول) *</label>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {tabTypes.map((tt) => {
+                const selected = form.tab_type === tt.key
+                const badge = getTabTypeBadge(tt.key)
+                return (
+                  <button
+                    key={tt.key}
+                    type="button"
+                    onClick={() => setForm({ ...form, tab_type: tt.key })}
+                    className={`flex flex-col items-start rounded-xl border p-3 text-right transition cursor-pointer ${
+                      selected
+                        ? 'border-brand-600 bg-brand-50/70 ring-1 ring-brand-500 dark:border-brand-500 dark:bg-brand-950/30'
+                        : 'border-slate-200 bg-white hover:border-slate-300 dark:border-slate-700 dark:bg-slate-900'
+                    }`}
+                  >
+                    <div className="flex w-full items-center justify-between gap-2">
+                      <span className="text-xs font-black text-ink-800 dark:text-white">{tt.label}</span>
+                      <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${badge.className}`}>
+                        {tt.badge_label}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-[11px] leading-relaxed text-ink-500 dark:text-slate-400">
+                      {tt.description}
+                    </p>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+          <div>
             <label className="label">تب مادر (دسته‌بندی)</label>
             <select className="input" value={form.parent} onChange={e => setForm({ ...form, parent: e.target.value })}>
               <option value="">— بدون تب مادر (دسته‌بندی‌نشده) —</option>
@@ -734,11 +813,30 @@ function TabsSettingsTab({ notify, reload }: any) {
               ))}
             </select>
           </div>
-          <div><label className="label">نام تب *</label><input className="input" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder="مثلا: تناژ تحویلی روزانه" /></div>
-          <div><label className="label">کلید (key) *</label><input className="input font-mono" dir="ltr" value={form.key} onChange={e => setForm({ ...form, key: e.target.value.replace(/\s+/g, '-') })} placeholder="tonnage-delivery" /></div>
+          <div>
+            <label className="label">نام تب *</label>
+            <input
+              className="input"
+              value={form.name}
+              onChange={e => setForm({ ...form, name: e.target.value })}
+              placeholder={form.tab_type === 'downtime' ? 'مثلا: توقفات سنگ‌شکن' : 'مثلا: تناژ تحویلی روزانه'}
+            />
+          </div>
+          <div>
+            <label className="label">کلید (key) *</label>
+            <input
+              className="input font-mono"
+              dir="ltr"
+              value={form.key}
+              onChange={e => setForm({ ...form, key: e.target.value.replace(/\s+/g, '-') })}
+              placeholder={form.tab_type === 'downtime' ? 'crusher-downtime' : 'tonnage-delivery'}
+            />
+          </div>
           <div><label className="label">توضیحات</label><textarea className="input" value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} /></div>
           <p className="rounded-lg bg-ink-50 px-3 py-2 text-[11px] text-ink-500 dark:bg-slate-800/60 dark:text-slate-400">
-            بعد از ساخت، وارد صفحه تب شوید ← زبانه «تنظیمات تب»: ورودی‌ها، خروجی‌ها/فرمول‌ها، آیکون و رنگ، سپس گزارش و ویجت‌ها.
+            {form.tab_type === 'downtime'
+              ? 'بعد از ساخت، وارد صفحه تب شوید ← زبانه «تنظیمات توقفات و علل خرابی»: محدودسازی خطوط تولید، علل خرابی اختصاصی/عمومی و طراحی گزارش‌ها و ویجت‌ها.'
+              : 'بعد از ساخت، وارد صفحه تب شوید ← زبانه «تنظیمات تب»: ورودی‌ها، خروجی‌ها/فرمول‌ها، آیکون و رنگ، سپس گزارش و ویجت‌ها.'}
           </p>
         </div>
       </Modal>

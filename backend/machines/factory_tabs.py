@@ -88,13 +88,24 @@ def norm_tab_key(key):
     return str(key or "").replace("-", "_")
 
 
+def _cross_tab_source_types():
+    from .tab_modules import list_tab_modules
+
+    types = [m.key for m in list_tab_modules() if m.capabilities.get("cross_tab_source")]
+    return types or ["simple"]
+
+
 def other_tabs(tab):
-    """تب‌های فعال دیگرِ همان کارخانه."""
+    """تب‌های فعال دیگرِ همان کارخانه (از انواعی که منبع داده بین‌تبی هستند)."""
     from .models import FactoryTab
 
     if tab.pk is None or tab.factory_id is None:
         return FactoryTab.objects.none()
-    return FactoryTab.objects.filter(factory_id=tab.factory_id, is_active=True).exclude(id=tab.id)
+    return FactoryTab.objects.filter(
+        factory_id=tab.factory_id,
+        is_active=True,
+        tab_type__in=_cross_tab_source_types(),
+    ).exclude(id=tab.id)
 
 
 def other_tab_map(tab):
@@ -135,9 +146,11 @@ def _all_tab_map(tab):
     if tab.factory_id is None:
         return {norm_tab_key(tab.key): tab} if tab.key else {}
     tabs = list(
-        FactoryTab.objects.filter(factory_id=tab.factory_id, is_active=True).prefetch_related(
-            "inputs", "outputs"
-        )
+        FactoryTab.objects.filter(
+            factory_id=tab.factory_id,
+            is_active=True,
+            tab_type__in=_cross_tab_source_types(),
+        ).prefetch_related("inputs", "outputs")
     )
     res = {norm_tab_key(t.key): t for t in tabs}
     if tab.pk and norm_tab_key(tab.key) not in res:

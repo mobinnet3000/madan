@@ -155,10 +155,65 @@ class DeviceViewSet(viewsets.ModelViewSet):
 class FailureReasonViewSet(viewsets.ModelViewSet):
     serializer_class = FailureReasonSerializer
     pagination_class = None
-    required_permission = "settings.view"
-    action_permissions = {"create": "settings.manage", "update": "settings.manage", "partial_update": "settings.manage", "destroy": "settings.manage"}
-    permission_classes = [permissions.IsAuthenticated, HasPermission]
-    queryset = FailureReason.objects.all()
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get_queryset(self):
+        qs = FailureReason.objects.select_related("tab").order_by("id")
+        factory = get_user_factory(self.request.user)
+        if factory is not None:
+            qs = qs.filter(Q(tab__isnull=True) | Q(tab__factory=factory))
+        tab_q = self.request.query_params.get("tab")
+        scope_q = self.request.query_params.get("scope")
+        if tab_q:
+            try:
+                tab_id = int(tab_q)
+            except (TypeError, ValueError):
+                return qs.none()
+            if scope_q == "own":
+                qs = qs.filter(tab_id=tab_id)
+            else:
+                tab_obj = FactoryTab.objects.filter(pk=tab_id).first()
+                reason_scope = (tab_obj.type_config or {}).get("failure_reason_scope") if tab_obj else "shared_and_own"
+                if reason_scope == "own_only":
+                    qs = qs.filter(tab_id=tab_id)
+                else:
+                    qs = qs.filter(Q(tab__isnull=True) | Q(tab_id=tab_id))
+        elif scope_q == "shared":
+            qs = qs.filter(tab__isnull=True)
+        return qs
+
+    def _check_write_perm(self, request, tab_id=None):
+        if tab_id is not None:
+            try:
+                _require_tab_perm(request, int(tab_id), "manage")
+                return
+            except PermissionDenied:
+                if not user_has_permission(request.user, "settings.manage"):
+                    raise
+                return
+        if not user_has_permission(request.user, "settings.manage"):
+            raise PermissionDenied("شما مجاز به مدیریت علل خرابی عمومی نیستید.")
+
+    def create(self, request, *args, **kwargs):
+        tab_raw = (request.data or {}).get("tab")
+        tab_id = tab_raw.get("id") if isinstance(tab_raw, dict) else tab_raw
+        self._check_write_perm(request, tab_id if tab_id not in (None, "") else None)
+        return super().create(request, *args, **kwargs)
+
+    def update(self, request, *args, **kwargs):
+        obj = self.get_object()
+        self._check_write_perm(request, obj.tab_id)
+        return super().update(request, *args, **kwargs)
+
+    def partial_update(self, request, *args, **kwargs):
+        obj = self.get_object()
+        self._check_write_perm(request, obj.tab_id)
+        return super().partial_update(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        obj = self.get_object()
+        self._check_write_perm(request, obj.tab_id)
+        return super().destroy(request, *args, **kwargs)
 
 class AttributeViewSet(viewsets.ModelViewSet):
     serializer_class = AttributeSerializer
@@ -265,28 +320,78 @@ class DeviceLogViewSet(viewsets.ModelViewSet):
     serializer_class = DeviceLogSerializer
     filterset_class = DeviceLogFilter
     pagination_class = StandardPagination
-    required_permission = "logs.view"
-    action_permissions = {
-        "create": "logs.create",
-        "update": "logs.edit",
-        "partial_update": "logs.edit",
-        "destroy": "logs.delete",
-    }
-    permission_classes = [permissions.IsAuthenticated, HasPermission]
+    permission_classes = [permissions.IsAuthenticated]
 
     def get_serializer_class(self):
         if self.action in ("create", "update", "partial_update"):
             return DeviceLogWriteSerializer
         return DeviceLogSerializer
 
+    def _check_log_perm(self, request, action_name, tab_id=None):
+        legacy_map = {
+            "view": ("logs.view", "logs.reports", "reports.view"),
+            "create": ("logs.create",),
+            "edit": ("logs.edit",),
+            "delete": ("logs.delete",),
+        }
+        if tab_id is not None:
+            try:
+                _require_tab_perm(request, int(tab_id), action_name)
+                return
+            except PermissionDenied:
+                if not user_has_permission(request.user, legacy_map.get(action_name, ("logs.view",))):
+                    raise
+                return
+        if not user_has_permission(request.user, legacy_map.get(action_name, ("logs.view",))):
+            # اگر کاربر به حداقل یک تب توقفاتی دسترسی view داشته باشد، در حالت لیست بدون tab اجازه بده (queryset فیلتر می‌شود)
+            if action_name == "view":
+                allowed = _allowed_tab_ids(request.user, "view", "reports", "manage", "widgets")
+                if allowed is None or len(allowed) > 0:
+                    return
+            raise PermissionDenied("شما به این بخش دسترسی ندارید.")
+
     def get_queryset(self):
         qs = DeviceLog.objects.all().select_related(
-            "line__factory", "shift", "device", "failure_cause"
+            "tab", "line__factory", "shift", "device", "failure_cause"
         )
         factory = get_user_factory(self.request.user)
         if factory is not None:
             qs = qs.filter(line__factory=factory)
+        tab_q = self.request.query_params.get("tab")
+        if tab_q:
+            try:
+                tid = int(tab_q)
+            except (TypeError, ValueError):
+                return qs.none()
+            self._check_log_perm(self.request, "view", tab_id=tid)
+            qs = qs.filter(tab_id=tid)
+            tab_obj = FactoryTab.objects.filter(pk=tid).first()
+            allowed_lines = (tab_obj.type_config or {}).get("allowed_line_ids") if tab_obj else None
+            if allowed_lines:
+                qs = qs.filter(line_id__in=allowed_lines)
+        elif self.action == "list":
+            self._check_log_perm(self.request, "view", tab_id=None)
+            if not user_has_permission(self.request.user, ("logs.view", "logs.reports", "reports.view")):
+                allowed = _allowed_tab_ids(self.request.user, "view", "reports", "manage", "widgets")
+                if allowed is not None:
+                    qs = qs.filter(tab_id__in=allowed)
         return qs
+
+    def get_object(self):
+        obj = super().get_object()
+        act = "view"
+        if self.action in ("update", "partial_update"):
+            act = "edit"
+        elif self.action == "destroy":
+            act = "delete"
+        self._check_log_perm(self.request, act, tab_id=obj.tab_id)
+        return obj
+
+    def create(self, request, *args, **kwargs):
+        tab_raw = (request.data or {}).get("tab")
+        tab_id = tab_raw.get("id") if isinstance(tab_raw, dict) else tab_raw
+        self._check_log_perm(request, "create", tab_id=int(tab_id) if tab_id not in (None, "") else None)
+        return super().create(request, *args, **kwargs)
 
     def list(self, request, *args, **kwargs):
         from .tab_search import apply_downtime_search
@@ -306,7 +411,22 @@ class DeviceLogViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         from .jalali import to_jalali
-        obj = serializer.save()
+        extra = {}
+        if not serializer.validated_data.get("tab"):
+            line = serializer.validated_data.get("line")
+            if line is not None:
+                default_tab = (
+                    FactoryTab.objects.filter(
+                        factory_id=line.factory_id, tab_type="downtime", is_active=True
+                    )
+                    .order_by("order", "id")
+                    .first()
+                )
+                if default_tab is not None:
+                    allowed_lines = (default_tab.type_config or {}).get("allowed_line_ids") or []
+                    if not allowed_lines or line.id in allowed_lines:
+                        extra["tab"] = default_tab
+        obj = serializer.save(**extra)
         d_fa = to_jalali(obj.date)
         dev_txt = obj.device.name if obj.device else "کل خط"
         desc = f"ثبت گزارش {obj.line.name} ({d_fa}) — دستگاه: {dev_txt} | کارکرد: {obj.runtime_hours}س | توقف: {obj.downtime_hours}س"
@@ -797,23 +917,49 @@ class FactoryTabViewSet(viewsets.ModelViewSet):
         tab = self.get_object()
         return Response(formula_variables_for_tab(tab))
 
+    @action(detail=False, methods=["get"], url_path="card-stats")
+    def card_stats(self, request):
+        """آمار خلاصه کارت‌های تب بچه (تعداد رکورد و آخرین تاریخ) از طریق ماژول هر نوع تب."""
+        from .tab_modules import get_tab_module
+
+        qs = self.get_queryset().filter(is_active=True)
+        parent_q = request.query_params.get("parent")
+        if parent_q:
+            qs = qs.filter(parent_id=parent_q)
+        allowed = _allowed_tab_ids(request.user, "view", "manage", "widgets", "reports")
+        if allowed is not None:
+            qs = qs.filter(id__in=allowed)
+        out = {}
+        for tab in qs:
+            try:
+                out[str(tab.id)] = get_tab_module(tab.tab_type).get_card_stats(tab)
+            except Exception:  # noqa: BLE001
+                out[str(tab.id)] = {"count": 0, "last_date": None}
+        return Response(out)
+
     @action(detail=True, methods=["get"], url_path="export-json")
     def export_json(self, request, pk=None):
-        """خروجی ساختار کامل تب (فیلدها، فرمول‌ها، گزارش‌ها، ویجت‌ها و قالب PDF) بدون رکوردها در قالب JSON."""
+        """خروجی ساختار کامل تب (ماژول، تنظیمات، گزارش‌ها، ویجت‌ها و قالب PDF) بدون رکوردها در قالب JSON."""
+        from .tab_modules import get_tab_module
+
         tab = self.get_object()
+        module = get_tab_module(tab.tab_type)
         reports = (
             FactoryTabReport.objects.filter(tab=tab)
             .prefetch_related("widgets")
             .order_by("order", "id")
         )
         pdf_tpls = PdfReportTemplate.objects.filter(tab=tab).order_by("-is_default", "id")
+        module_data = module.export_module_data(tab)
 
         payload = {
-            "schema": "madan.factory_tab.v1",
+            "schema": "madan.factory_tab.v2",
             "exported_at": datetime.now().isoformat(timespec="seconds"),
             "source_factory_id": tab.factory_id,
             "source_factory_name": tab.factory.name if tab.factory_id else "",
             "tab": {
+                "tab_type": tab.tab_type or "simple",
+                "type_config": tab.type_config or {},
                 "key": tab.key,
                 "name": tab.name,
                 "description": tab.description,
@@ -830,30 +976,7 @@ class FactoryTabViewSet(viewsets.ModelViewSet):
                 "parent_key": tab.parent.key if tab.parent_id else None,
                 "parent_name": tab.parent.name if tab.parent_id else None,
             },
-            "inputs": [
-                {
-                    "key": inp.key,
-                    "name": inp.name,
-                    "input_type": inp.input_type,
-                    "options": inp.options or [],
-                    "unit": inp.unit,
-                    "required": inp.required,
-                    "order": inp.order,
-                    "conditions": inp.conditions or {},
-                }
-                for inp in tab.inputs.all().order_by("order", "id")
-            ],
-            "outputs": [
-                {
-                    "key": out.key,
-                    "name": out.name,
-                    "unit": out.unit,
-                    "formula": out.formula,
-                    "order": out.order,
-                    "conditions": out.conditions or {},
-                }
-                for out in tab.outputs.all().order_by("order", "id")
-            ],
+            **module_data,
             "reports": [
                 {
                     "name": rep.name,
@@ -968,15 +1091,27 @@ class FactoryTabViewSet(viewsets.ModelViewSet):
                         n["device_id"] = None
             return c
 
+        from .tab_modules import get_tab_module, is_valid_tab_type
+
+        target_tab_type = str(tab_meta.get("tab_type") or "simple")
+        if not is_valid_tab_type(target_tab_type):
+            return _error(f"نوع تب «{target_tab_type}» در این نسخه از سیستم پشتیبانی نمی‌شود.")
+        tab_module = get_tab_module(target_tab_type)
+        sanitized_type_config = tab_module.sanitize_type_config_for_import(
+            tab_meta.get("type_config"), valid_line_ids=valid_line_ids
+        )
+
         with transaction.atomic():
             new_tab = FactoryTab.objects.create(
                 factory=target_factory,
                 parent=target_parent,
+                tab_type=target_tab_type,
+                type_config=sanitized_type_config,
                 key=target_key,
                 name=target_name,
                 description=str(tab_meta.get("description") or ""),
-                icon=tab_meta.get("icon") or "layers",
-                color=tab_meta.get("color") or "slate",
+                icon=tab_meta.get("icon") or tab_module.default_icon,
+                color=tab_meta.get("color") or tab_module.default_color,
                 record_type=tab_meta.get("record_type") or "range",
                 line_mode=tab_meta.get("line_mode") or "required",
                 contractor_mode=tab_meta.get("contractor_mode") or "optional",
@@ -987,33 +1122,7 @@ class FactoryTabViewSet(viewsets.ModelViewSet):
                 is_active=bool(tab_meta.get("is_active", True)),
             )
 
-            for idx, inp in enumerate(raw_payload.get("inputs") or []):
-                if not isinstance(inp, dict) or not inp.get("key") or not inp.get("name"):
-                    continue
-                FactoryTabInput.objects.create(
-                    tab=new_tab,
-                    key=str(inp["key"]),
-                    name=str(inp["name"]),
-                    input_type=inp.get("input_type") or "number",
-                    options=inp.get("options") if isinstance(inp.get("options"), list) else [],
-                    unit=str(inp.get("unit") or ""),
-                    required=bool(inp.get("required", True)),
-                    order=int(inp.get("order") if inp.get("order") is not None else idx),
-                    conditions=_sanitize_conditions(inp.get("conditions")),
-                )
-
-            for idx, out in enumerate(raw_payload.get("outputs") or []):
-                if not isinstance(out, dict) or not out.get("key") or not out.get("name"):
-                    continue
-                FactoryTabOutput.objects.create(
-                    tab=new_tab,
-                    key=str(out["key"]),
-                    name=str(out["name"]),
-                    unit=str(out.get("unit") or ""),
-                    formula=str(out.get("formula") or "0"),
-                    order=int(out.get("order") if out.get("order") is not None else idx),
-                    conditions=_sanitize_conditions(out.get("conditions")),
-                )
+            tab_module.import_module_data(new_tab, raw_payload, valid_line_ids=valid_line_ids)
 
             widget_id_map = {}
             for r_idx, rep in enumerate(raw_payload.get("reports") or []):
@@ -2071,10 +2180,21 @@ def factory_tab_output_detail_view(request, tab_id, pk):
 
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
+def factory_tab_types_view(request):
+    """فهرست ماژول‌های ثبت‌شده برای انواع تب بچه (رجیستری ماژول‌محور)."""
+    from .tab_modules import serialize_tab_modules
+
+    return Response(serialize_tab_modules())
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
 def factory_tab_schema_view(request, tab_id):
+    from .tab_modules import get_tab_module
+
     tab = _get_scoped_tab(request, tab_id)
     _require_tab_perm(request, tab.id, "view", "manage", "widgets", "reports")
-    return Response(build_tab_schema(tab))
+    return Response(get_tab_module(tab.tab_type).get_report_schema(tab))
 
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
@@ -2356,19 +2476,21 @@ def factory_tab_report_widget_detail_view(request, report_id, pk):
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def factory_tab_report_run_view(request, report_id):
-    from .tab_reports import REPORT_MAX_RECORDS, WIDGET_TYPES, run_downtime_report, run_report
+    from .tab_modules import get_tab_module
+    from .tab_reports import REPORT_MAX_RECORDS, WIDGET_TYPES, run_downtime_report
 
     report = _get_scoped_report(request, report_id)
     _check_report_perm(request, report, write=False)
     try:
-        if report.scope == "downtime":
+        if report.tab_id:
+            tab = report.tab
+            payload = get_tab_module(tab.tab_type).run_report(
+                tab, report, request.query_params
+            )
+        else:
             payload = run_downtime_report(
                 report.factory, report, DeviceLog.objects.all(), request.query_params
             )
-        else:
-            tab = report.tab
-            base_qs = FactoryTabRecord.objects.filter(tab=tab)
-            payload = run_report(tab, report, base_qs, request.query_params)
     except ValueError as e:
         return _error(e)
     payload["meta"] = {
@@ -2385,14 +2507,12 @@ def factory_tab_report_run_view(request, report_id):
 def factory_tab_report_preview_widget_view(request, report_id):
     """اعتبارسنجی و محاسبه زنده یک ویجت روی داده‌های واقعی گزارش بدون نیاز به ذخیره."""
     from .formula import FormulaError
+    from .tab_modules import get_tab_module
     from .tab_reports import (
         ALLOWED_DOWNTIME_FILTERS,
-        ALLOWED_REPORT_FILTERS,
         REPORT_MAX_RECORDS,
         _apply_downtime_params,
-        _apply_params,
         _downtime_rows,
-        _record_rows,
         build_downtime_tab_proxy,
         preview_widget,
     )
@@ -2406,18 +2526,16 @@ def factory_tab_report_preview_widget_view(request, report_id):
     if not isinstance(params, dict):
         params = {}
     try:
-        if report.scope == "downtime":
+        if report.tab_id:
+            tab_obj, rows = get_tab_module(report.tab.tab_type).get_preview_rows(
+                report.tab, report, params
+            )
+        else:
             allowed = set(report.filters) if report.filters else set(ALLOWED_DOWNTIME_FILTERS)
             qs = _apply_downtime_params(DeviceLog.objects.filter(line__factory_id=report.factory_id), params, allowed)
             logs = list(qs.select_related("line", "shift", "device", "failure_cause").order_by("-date", "-id")[:REPORT_MAX_RECORDS])
             rows = _downtime_rows(logs)
             tab_obj = build_downtime_tab_proxy(report.factory)
-        else:
-            allowed = set(report.filters) if report.filters else set(ALLOWED_REPORT_FILTERS)
-            qs = _apply_params(FactoryTabRecord.objects.filter(tab=report.tab), params, allowed)
-            records = list(qs.select_related("line", "contractor").order_by("-date_from", "-created_at")[:REPORT_MAX_RECORDS])
-            tab_obj = report.tab
-            rows = _record_rows(tab_obj, records)
         res = preview_widget(tab_obj, report, rows, wtype, config)
     except (ValueError, FormulaError) as e:
         return _error(e)
@@ -2427,7 +2545,14 @@ def factory_tab_report_preview_widget_view(request, report_id):
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def downtime_report_schema_view(request):
+    from .tab_modules import get_tab_module
     from .tab_reports import ALLOWED_DOWNTIME_FILTERS, build_downtime_tab_proxy
+
+    tab_q = request.query_params.get("tab")
+    if tab_q:
+        tab = _get_scoped_tab(request, tab_q)
+        _require_tab_perm(request, tab.id, "view", "reports", "widgets", "manage")
+        return Response(get_tab_module(tab.tab_type).get_report_schema(tab))
 
     if not user_has_permission(request.user, ("logs.reports", "logs.view", "factory-tabs.reports", "factory-tabs.view")):
         return _error("شما به این بخش دسترسی ندارید.", status.HTTP_403_FORBIDDEN)
@@ -2440,6 +2565,7 @@ def downtime_report_schema_view(request):
             "id": 0,
             "key": proxy.key,
             "name": proxy.name,
+            "tab_type": "downtime",
             "description": "گزارش‌ساز و ویجت‌های بخش توقفات خط تولید",
             "icon": "clock",
             "color": "rose",
@@ -2582,7 +2708,8 @@ class FactoryDashboardItemViewSet(viewsets.ModelViewSet):
     @staticmethod
     def _build_item_run_payload(item, item_data=None, report_cache=None, tab_cache=None, needed_widgets_by_key=None):
         from .serializers import FactoryTabBriefSerializer
-        from .tab_reports import REPORT_MAX_RECORDS, WIDGET_TYPES, run_downtime_report, run_report
+        from .tab_modules import get_tab_module
+        from .tab_reports import REPORT_MAX_RECORDS, WIDGET_TYPES, run_downtime_report
 
         report = item.report
         date_from, date_to = _resolve_dashboard_dates(item)
@@ -2601,21 +2728,22 @@ class FactoryDashboardItemViewSet(viewsets.ModelViewSet):
                 only_wids = needed_widgets_by_key[cache_key]
             elif item.widget_id:
                 only_wids = {item.widget_id}
-            if report.scope == "downtime":
-                base_payload = run_downtime_report(
-                    report.factory, report, DeviceLog.objects.all(), params, only_widget_ids=only_wids
-                )
-                tab_data = None
-            else:
+            if report.tab_id:
                 tab = report.tab
-                base_qs = FactoryTabRecord.objects.filter(tab=tab)
-                base_payload = run_report(tab, report, base_qs, params, only_widget_ids=only_wids)
+                base_payload = get_tab_module(tab.tab_type).run_report(
+                    tab, report, params, only_widget_ids=only_wids
+                )
                 if tab_cache is not None and tab.id in tab_cache:
                     tab_data = tab_cache[tab.id]
                 else:
                     tab_data = FactoryTabBriefSerializer(tab).data
                     if tab_cache is not None:
                         tab_cache[tab.id] = tab_data
+            else:
+                base_payload = run_downtime_report(
+                    report.factory, report, DeviceLog.objects.all(), params, only_widget_ids=only_wids
+                )
+                tab_data = None
             if report_cache is not None:
                 report_cache[cache_key] = (base_payload, tab_data)
 

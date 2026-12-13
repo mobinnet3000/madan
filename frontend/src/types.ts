@@ -1,5 +1,7 @@
 export interface FailureReason {
   id: number
+  tab?: number | null
+  tab_name?: string | null
   title: string
 }
 
@@ -56,6 +58,8 @@ export interface Factory {
 
 export interface DeviceLog {
   id: number
+  tab?: number | null
+  tab_name?: string | null
   line: { id: number; name: string; factory: { id: number; name: string } }
   shift: Shift
   date: string
@@ -75,6 +79,7 @@ export interface DeviceLog {
 }
 
 export interface DeviceLogPayload {
+  tab?: number | null
   line: number
   shift: number
   date: string
@@ -90,6 +95,7 @@ export interface DeviceLogPayload {
 }
 
 export interface LogFilters {
+  tab?: number
   line?: number
   lines?: string
   shift?: number
@@ -330,6 +336,7 @@ export interface FactoryDashboardItem {
   report_scope: 'tab' | 'downtime'
   tab_id: number | null
   tab_name: string | null
+  tab_type?: string | null
   parent_tab_name: string | null
   widget: number | null
   widget_title: string | null
@@ -369,10 +376,33 @@ export interface PdfReportTemplate {
   updated_at: string
 }
 
+export type FactoryTabTypeKey = 'simple' | 'downtime' | (string & {})
+
+export interface DowntimeTabTypeConfig {
+  allowed_line_ids?: number[]
+  failure_reason_scope?: 'shared_and_own' | 'own_only'
+}
+
+export interface FactoryTabTypeMeta {
+  key: FactoryTabTypeKey
+  label: string
+  badge_label: string
+  description: string
+  default_icon: FactoryTabIcon
+  default_color: FactoryTabColor
+  order: number
+  capabilities: Record<string, boolean>
+  default_type_config: Record<string, unknown>
+}
+
 export interface FactoryTabBrief {
   id: number
   parent?: number | null
   parent_name?: string | null
+  tab_type?: FactoryTabTypeKey
+  tab_type_label?: string
+  tab_type_badge?: string
+  type_config?: Record<string, unknown>
   key: string
   name: string
   description: string
@@ -537,6 +567,7 @@ export interface FlowsheetCanvas {
   direction: 'rtl' | 'ltr'
   show_grid: boolean
   line_id?: number | null
+  downtime_tab_id?: number | null
 }
 
 export interface FlowsheetZone {
@@ -563,6 +594,7 @@ export interface FlowsheetCalloutRowConfig {
   filters?: FilterRule[]
   formula?: string
   dl_metric?: 'downtime_sum' | 'runtime_sum' | 'log_count' | 'efficiency_avg' | 'useful_pct'
+  downtime_tab_id?: number | null
   text?: string
   unit?: string
   format?: FlowsheetValueFormat

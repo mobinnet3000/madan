@@ -40,6 +40,9 @@ interface Props {
   open: boolean
   onClose: () => void
   onSuccess: () => void
+  tabId?: number | null
+  allowedLines?: ProductionLine[]
+  failureReasons?: FailureReason[]
 }
 
 interface BulkDowntimeRow {
@@ -59,12 +62,18 @@ interface BulkDowntimeRow {
 let nextId = 1
 const genId = () => `dt_row_${Date.now()}_${nextId++}`
 
-export default function BulkDowntimeModal({ open, onClose, onSuccess }: Props) {
+export default function BulkDowntimeModal({ open, onClose, onSuccess, tabId, allowedLines, failureReasons }: Props) {
   const { notify } = useToast()
   const { selectedFactory } = useFactory()
 
-  const linesList = useMemo(() => selectedFactory?.lines ?? [], [selectedFactory?.lines])
-  const failureCausesList = useMemo(() => selectedFactory?.failure_reasons ?? [], [selectedFactory?.failure_reasons])
+  const linesList = useMemo(
+    () => (allowedLines && allowedLines.length > 0 ? allowedLines : selectedFactory?.lines ?? []),
+    [allowedLines, selectedFactory?.lines],
+  )
+  const failureCausesList = useMemo(
+    () => (failureReasons !== undefined ? failureReasons : selectedFactory?.failure_reasons ?? []),
+    [failureReasons, selectedFactory?.failure_reasons],
+  )
 
   // --- Fixed vs Per-Row Settings ---
   // Line
@@ -285,6 +294,7 @@ export default function BulkDowntimeModal({ open, onClose, onSuccess }: Props) {
       const usefulRuntime = Math.max(0, round2(shiftLen - down))
 
       const payload: DeviceLogPayload = {
+        ...(tabId ? { tab: tabId } : {}),
         line: lineId,
         shift: shiftId,
         date,

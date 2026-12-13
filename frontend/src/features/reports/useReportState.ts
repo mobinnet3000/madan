@@ -33,9 +33,27 @@ export interface UseReportStateReturn {
   clearFilters: () => void
 }
 
-export function useReportState(initial?: Partial<ReportFilters>, pageSizeInit = 30): UseReportStateReturn {
+export interface UseReportStateOptions {
+  tabId?: number | null
+  allowedLineIds?: number[]
+}
+
+export function useReportState(
+  initial?: Partial<ReportFilters>,
+  pageSizeInit = 30,
+  options?: UseReportStateOptions,
+): UseReportStateReturn {
   const { selectedFactory } = useFactory()
-  const lineIds = useMemo(() => (selectedFactory?.lines ?? []).map((l) => l.id), [selectedFactory])
+  const fixedTabId = options?.tabId ?? null
+  const allowedLineIdsKey = (options?.allowedLineIds ?? []).join(',')
+  const lineIds = useMemo(() => {
+    const factoryLineIds = (selectedFactory?.lines ?? []).map((l) => l.id)
+    if (options?.allowedLineIds && options.allowedLineIds.length > 0) {
+      const allowedSet = new Set(options.allowedLineIds)
+      return factoryLineIds.filter((id) => allowedSet.has(id))
+    }
+    return factoryLineIds
+  }, [selectedFactory, allowedLineIdsKey]) // eslint-disable-line react-hooks/exhaustive-deps
   const [filters, setFilters] = useState<ReportFilters>(() => ({ ...defaultFilters(), ...initial }))
   const [debouncedSearch, setDebouncedSearch] = useState(() => (initial?.search ?? '').trim())
   const [logs, setLogs] = useState<DeviceLog[]>([])
@@ -52,11 +70,14 @@ export function useReportState(initial?: Partial<ReportFilters>, pageSizeInit = 
     return () => clearTimeout(t)
   }, [filters.search])
 
+  const effectiveTabId = fixedTabId ?? (filters.tab ? Number(filters.tab) : undefined)
+
   const reload = useCallback(async () => {
     if (!selectedFactory) return
     setLoading(true)
     try {
       const q: LogFilters = {
+        ...(effectiveTabId ? { tab: effectiveTabId } : {}),
         ...(filters.date_from ? { date_from: filters.date_from } : {}),
         ...(filters.date_to ? { date_to: filters.date_to } : {}),
         line: filters.line ? Number(filters.line) : undefined,
@@ -79,6 +100,7 @@ export function useReportState(initial?: Partial<ReportFilters>, pageSizeInit = 
     }
   }, [
     selectedFactory,
+    effectiveTabId,
     filters.date_from,
     filters.date_to,
     filters.line,
@@ -96,7 +118,7 @@ export function useReportState(initial?: Partial<ReportFilters>, pageSizeInit = 
 
   useEffect(() => {
     setPage(1)
-  }, [filters.date_from, filters.date_to, filters.line, filters.shift, filters.device, filters.failure_cause, debouncedSearch, filters.search_field, filters.sortKey, filters.sortDir])
+  }, [effectiveTabId, filters.date_from, filters.date_to, filters.line, filters.shift, filters.device, filters.failure_cause, debouncedSearch, filters.search_field, filters.sortKey, filters.sortDir])
 
   const filtered = logs
 

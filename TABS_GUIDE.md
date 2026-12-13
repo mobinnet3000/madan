@@ -145,3 +145,23 @@ python manage.py test machines                     # کل
 
 `test_line_detail_includes_devices_and_inputs` خطای از پیش‌موجود (قبل از این کار هم
 fail بود) و مربوط به این تغییرات نیست.
+
+---
+
+## ۸. معماری ماژول‌محور انواع تب بچه (افزودن نوع تب جدید)
+
+سیستم تب‌های بچه (`FactoryTab`) اکنون **چندنوع و ماژول‌محور** است (بدون تغییر در ساختار تب مادر `ParentTab`):
+- **`simple` (تب ساده):** تب داینامیک فعلی با ورودی‌ها، خروجی‌های فرمولی و رکوردها.
+- **`downtime` (تب توقفاتی):** ثبت و پایش توقفات خطوط تولید با امکان ساخت چند تب مستقل در هر کارخانه، محدودسازی خطوط (`type_config.allowed_line_ids`)، علل خرابی اختصاصی/عمومی (`type_config.failure_reason_scope`)، گزارش‌ساز و ویجت فلوشیت.
+
+### چطور در آینده یک نوع تب جدید (ماژول سوم/چهارم) اضافه کنیم؟
+بدون تغییر در هسته‌ی `FactoryTab` و بدون سنگین کردن سایر تب‌ها، تنها ۳ کار کافی است:
+1. **بک‌اند (`backend/machines/tab_modules/<new_type>/` یا یک Django App مستقل):**
+   - یک کلاس از `BaseTabModule` (در `backend/machines/tab_modules/base.py`) بسازید و متادیتا + متدهای `validate_type_config`، `get_card_stats`، `get_report_schema` و `run_report` را پیاده‌سازی کنید.
+   - آن را با `register_tab_module(MyNewTabModule())` در رجیستری ثبت کنید (در `tab_modules/__init__.py` یا `AppConfig.ready()`).
+   - نیاز به مایگریشن روی مدل `FactoryTab` نیست چون `tab_type` و `type_config` به‌صورت منعطف در هسته ذخیره می‌شوند.
+2. **فرانت‌اند (`frontend/src/tabModules/<new_type>/`):**
+   - کامپوننت صفحه‌ی ماژول را بسازید (با پراپ `{ tab }: TabModuleProps`).
+   - آن را با `React.lazy` و `registerTabModule(...)` در `frontend/src/tabModules/registry.ts` ثبت کنید.
+3. **اتصال خودکار:** نوع تب جدید خودکار در مودال ساخت تب بچه در «تنظیمات کارخانه»، منوی بالای سایت، کارت‌های `ParentTabHub`، سیستم پرمیشن تفکیکی `tab.<id>.*`، گزارش‌ساز و داشبورد فعال می‌شود.
+

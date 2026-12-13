@@ -2398,12 +2398,14 @@ def _validate_flowsheet(tab, config, metric_keys=None):
     if direction not in ("rtl", "ltr"):
         direction = "rtl"
     line_id = canvas_raw.get("line_id")
+    downtime_tab_id = canvas_raw.get("downtime_tab_id")
     canvas = {
         "width": width,
         "height": height,
         "direction": direction,
         "show_grid": bool(canvas_raw.get("show_grid", True)),
         "line_id": int(line_id) if line_id not in (None, "") else None,
+        "downtime_tab_id": int(downtime_tab_id) if downtime_tab_id not in (None, "") else None,
     }
 
     zones_raw = config.get("zones") or []
@@ -2520,6 +2522,8 @@ def _validate_flowsheet(tab, config, metric_keys=None):
                 if dlm not in _FLOWSHEET_DL_METRICS:
                     raise ValueError(f"متریک لاگ دستگاه «{dlm}» نامعتبر است.")
                 r_entry["dl_metric"] = dlm
+                dt_tid = cr.get("downtime_tab_id")
+                r_entry["downtime_tab_id"] = int(dt_tid) if dt_tid not in (None, "") else None
             else:
                 r_entry["text"] = str(cr.get("text") or "—")
 
@@ -2573,13 +2577,15 @@ def _validate_flowsheet(tab, config, metric_keys=None):
     return {"canvas": canvas, "zones": zones, "nodes": nodes, "edges": edges}
 
 
-def _fetch_device_log_stats(tab, device_ids, filters):
+def _fetch_device_log_stats(tab, device_ids, filters, downtime_tab_id=None):
     if not device_ids:
         return {}
     from django.db.models import Count, Sum
     from .models import DeviceLog
 
     qs = DeviceLog.objects.filter(line__factory_id=tab.factory_id, device_id__in=device_ids)
+    if downtime_tab_id is not None:
+        qs = qs.filter(tab_id=downtime_tab_id)
     if filters.get("date_from"):
         qs = qs.filter(date__gte=filters["date_from"])
     if filters.get("date_to"):
@@ -2613,7 +2619,18 @@ def _fetch_device_log_stats(tab, device_ids, filters):
 def _run_flowsheet(rows, ctx, config):
     tab = ctx["tab"]
     dev_ids = {n["device_id"] for n in config["nodes"] if n.get("device_id") is not None}
-    dl_stats = _fetch_device_log_stats(tab, dev_ids, ctx.get("filters") or {})
+    canvas_dt_tab_id = (config.get("canvas") or {}).get("downtime_tab_id")
+    if canvas_dt_tab_id is None and getattr(tab, "tab_type", None) == "downtime" and getattr(tab, "id", None):
+        canvas_dt_tab_id = tab.id
+
+    dl_stats_cache = {}
+
+    def _get_dl_stats(dt_tid):
+        if dt_tid not in dl_stats_cache:
+            dl_stats_cache[dt_tid] = _fetch_device_log_stats(
+                tab, dev_ids, ctx.get("filters") or {}, downtime_tab_id=dt_tid
+            )
+        return dl_stats_cache[dt_tid]
 
     evaluated_nodes = []
     for n in config["nodes"]:
@@ -2634,7 +2651,8 @@ def _run_flowsheet(rows, ctx, config):
                 sub_rows = _filter_rows(node_rows, cr.get("filters") or [], match="all")
                 val = len(sub_rows)
             elif mode == "device_log":
-                st = dl_stats.get(n.get("device_id"), {})
+                row_dt_tid = cr.get("downtime_tab_id") if cr.get("downtime_tab_id") is not None else canvas_dt_tab_id
+                st = _get_dl_stats(row_dt_tid).get(n.get("device_id"), {})
                 val = st.get(cr["dl_metric"], 0 if cr["dl_metric"] in ("downtime_sum", "runtime_sum", "log_count") else None)
             elif mode == "formula":
                 try:
@@ -3092,17 +3110,20 @@ class _QueryListProxy:
 
 
 class DowntimeTabProxy:
-    """پروکسی سازگار با FactoryTab برای اجرای تمام ۶ ویجت روی رکوردهای DeviceLog."""
+    """پروکسی سازگار با FactoryTab برای اجرای تمام ۶ ویجت روی رکوردهای DeviceLog (برای هر تب توقفاتی مستقل)."""
 
-    def __init__(self, factory):
+    def __init__(self, factory, tab=None):
+        from django.db.models import Q
         from .models import Device, FailureReason, Shift
 
-        self.pk = None
-        self.id = None
-        self.factory = factory
-        self.factory_id = factory.id if factory else None
-        self.key = "downtime"
-        self.name = "توقفات خط تولید"
+        self.pk = tab.pk if tab is not None else None
+        self.id = tab.id if tab is not None else None
+        self.factory = factory or (tab.factory if tab is not None else None)
+        self.factory_id = self.factory.id if self.factory else None
+        self.key = tab.key if tab is not None else "downtime"
+        self.name = tab.name if tab is not None else "توقفات خط تولید"
+        self.tab_type = "downtime"
+        self.type_config = (tab.type_config or {}) if tab is not None else {}
         self.record_type = "daily"
         self.line_mode = "required"
         self.contractor_mode = "disabled"
@@ -3110,22 +3131,28 @@ class DowntimeTabProxy:
         self.require_line = True
         self.contractor_required = False
 
+        allowed_lines = self.type_config.get("allowed_line_ids") or []
+        reason_scope = self.type_config.get("failure_reason_scope") or "shared_and_own"
+
         dev_names = []
         shift_names = []
-        cause_names = list(FailureReason.objects.order_by("title").values_list("title", flat=True))
-        if factory:
-            dev_names = list(
-                Device.objects.filter(line__factory_id=factory.id)
-                .order_by("name")
-                .values_list("name", flat=True)
-                .distinct()
-            )
-            shift_names = list(
-                Shift.objects.filter(line__factory_id=factory.id)
-                .order_by("name")
-                .values_list("name", flat=True)
-                .distinct()
-            )
+        if tab is not None:
+            if reason_scope == "own_only":
+                cause_qs = FailureReason.objects.filter(tab_id=tab.id)
+            else:
+                cause_qs = FailureReason.objects.filter(Q(tab__isnull=True) | Q(tab_id=tab.id))
+        else:
+            cause_qs = FailureReason.objects.all()
+        cause_names = list(cause_qs.order_by("title").values_list("title", flat=True).distinct())
+
+        if self.factory:
+            dev_qs = Device.objects.filter(line__factory_id=self.factory.id)
+            shift_qs = Shift.objects.filter(line__factory_id=self.factory.id)
+            if allowed_lines:
+                dev_qs = dev_qs.filter(line_id__in=allowed_lines)
+                shift_qs = shift_qs.filter(line_id__in=allowed_lines)
+            dev_names = list(dev_qs.order_by("name").values_list("name", flat=True).distinct())
+            shift_names = list(shift_qs.order_by("name").values_list("name", flat=True).distinct())
 
         self.inputs = _QueryListProxy([
             _FieldDefProxy("downtime_hours", "ساعت توقف", "number", "ساعت"),
@@ -3146,8 +3173,8 @@ class DowntimeTabProxy:
         ])
 
 
-def build_downtime_tab_proxy(factory):
-    return DowntimeTabProxy(factory)
+def build_downtime_tab_proxy(factory, tab=None):
+    return DowntimeTabProxy(factory, tab=tab)
 
 
 def _apply_downtime_params(qs, params, allowed):
@@ -3252,7 +3279,7 @@ def _downtime_rows(logs):
     return rows
 
 
-def run_downtime_report(factory, report, base_qs, params, only_widget_ids=None):
+def run_downtime_report(factory, report, base_qs, params, only_widget_ids=None, tab=None):
     """اجرای گزارش ویجت‌دار روی رکوردهای توقف خط تولید (DeviceLog)."""
     from .tab_search import apply_downtime_search
 
@@ -3279,13 +3306,18 @@ def run_downtime_report(factory, report, base_qs, params, only_widget_ids=None):
         if v not in (None, ""):
             applied[k] = str(v)
 
-    tab_proxy = build_downtime_tab_proxy(factory)
+    tab_proxy = build_downtime_tab_proxy(factory, tab=tab)
+    tab_meta = (
+        {"id": tab.id, "key": tab.key, "name": tab.name}
+        if tab is not None
+        else {"id": 0, "key": "downtime", "name": "توقفات خط تولید"}
+    )
     return _execute_report_on_rows(
         tab_proxy,
         report,
         rows,
         applied,
-        {"id": 0, "key": "downtime", "name": "توقفات خط تولید"},
+        tab_meta,
         only_widget_ids=only_widget_ids,
     )
 

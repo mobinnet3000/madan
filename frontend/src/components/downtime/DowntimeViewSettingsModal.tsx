@@ -76,8 +76,8 @@ export const DEFAULT_DOWNTIME_VIEW_SETTINGS: DowntimeViewSettings = {
   },
 }
 
-export function loadDowntimeViewSettings(factoryId?: number | null): DowntimeViewSettings {
-  const key = `downtime_view_settings_${factoryId ?? 'default'}`
+export function loadDowntimeViewSettings(scopeKey?: number | string | null): DowntimeViewSettings {
+  const key = `downtime_view_settings_${scopeKey ?? 'default'}`
   try {
     const raw = localStorage.getItem(key)
     if (!raw) return { ...DEFAULT_DOWNTIME_VIEW_SETTINGS }
@@ -99,10 +99,10 @@ export function loadDowntimeViewSettings(factoryId?: number | null): DowntimeVie
 }
 
 export function saveDowntimeViewSettings(
-  factoryId: number | null | undefined,
+  scopeKey: number | string | null | undefined,
   settings: DowntimeViewSettings,
 ): void {
-  const key = `downtime_view_settings_${factoryId ?? 'default'}`
+  const key = `downtime_view_settings_${scopeKey ?? 'default'}`
   try {
     localStorage.setItem(key, JSON.stringify(settings))
   } catch (e) {

@@ -225,9 +225,12 @@ def restricted_codes_for_low_roles():
 
 def permissions_catalog(factory_id=None):
     """کاتالوگ کامل دسترسی‌ها شامل بخش اختصاصی هر تب کارخانه."""
+    from machines.tab_modules import get_tab_module
+
     items = list(PERMISSIONS_CATALOG)
     for t in _active_factory_tabs(factory_id=factory_id):
-        grp = f"تب: {t.name}"
+        mod = get_tab_module(getattr(t, "tab_type", "simple"))
+        grp = f"تب ({mod.badge_label}): {t.name}"
         fac_name = t.factory.name if t.factory_id else ""
         parent_name = t.parent.name if t.parent_id else ""
         for act, act_label in TAB_PERMISSION_ACTIONS:
@@ -237,6 +240,8 @@ def permissions_catalog(factory_id=None):
                 "group": grp,
                 "tab_id": t.id,
                 "tab_name": t.name,
+                "tab_type": mod.key,
+                "tab_type_badge": mod.badge_label,
                 "parent_name": parent_name,
                 "factory_id": t.factory_id,
                 "factory_name": fac_name,

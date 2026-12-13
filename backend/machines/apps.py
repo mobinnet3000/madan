@@ -21,3 +21,5 @@ class MachinesConfig(AppConfig):
         from django.db.backends.signals import connection_created
 
         connection_created.connect(_configure_sqlite_connection)
+        # Ensure built-in modular tab types are registered at startup
+        import machines.tab_modules  # noqa: F401

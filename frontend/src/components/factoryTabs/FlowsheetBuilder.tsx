@@ -124,6 +124,10 @@ export default function FlowsheetBuilder({
 }) {
   const { selectedFactory } = useFactory()
   const lines = selectedFactory?.lines ?? []
+  const downtimeTabs = useMemo(
+    () => (selectedFactory?.report_tabs ?? []).filter((t) => t.is_active && t.tab_type === 'downtime'),
+    [selectedFactory?.report_tabs],
+  )
 
   const [zoom, setZoom] = useState(0.78)
   const [snapGrid, setSnapGrid] = useState(true)
@@ -665,6 +669,29 @@ export default function FlowsheetBuilder({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
+          {downtimeTabs.length > 0 && (
+            <select
+              className="input !h-8 !w-auto !py-0 text-xs"
+              title="تب توقفاتی منبع برای ردیف‌های لاگ توقف دستگاه"
+              value={value.canvas.downtime_tab_id ?? ''}
+              onChange={(e) =>
+                onChange({
+                  ...value,
+                  canvas: {
+                    ...value.canvas,
+                    downtime_tab_id: e.target.value ? Number(e.target.value) : null,
+                  },
+                })
+              }
+            >
+              <option value="">منبع توقفات: همه تب‌های توقفاتی</option>
+              {downtimeTabs.map((dt) => (
+                <option key={dt.id} value={dt.id}>
+                  منبع توقفات: {dt.name}
+                </option>
+              ))}
+            </select>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -1635,21 +1662,41 @@ export default function FlowsheetBuilder({
                         )}
 
                         {cr.mode === 'device_log' && (
-                          <select
-                            className="input !h-8 !py-0 text-xs"
-                            value={cr.dl_metric ?? 'downtime_sum'}
-                            onChange={(e) =>
-                              updateCalloutRow(selectedNode, ri, {
-                                dl_metric: e.target.value as FlowsheetCalloutRowConfig['dl_metric'],
-                              })
-                            }
-                          >
-                            {DL_METRICS.map((m) => (
-                              <option key={m.value} value={m.value}>
-                                {m.label}
-                              </option>
-                            ))}
-                          </select>
+                          <div className="space-y-1.5">
+                            <select
+                              className="input !h-8 !py-0 text-xs"
+                              value={cr.dl_metric ?? 'downtime_sum'}
+                              onChange={(e) =>
+                                updateCalloutRow(selectedNode, ri, {
+                                  dl_metric: e.target.value as FlowsheetCalloutRowConfig['dl_metric'],
+                                })
+                              }
+                            >
+                              {DL_METRICS.map((m) => (
+                                <option key={m.value} value={m.value}>
+                                  {m.label}
+                                </option>
+                              ))}
+                            </select>
+                            {downtimeTabs.length > 0 && (
+                              <select
+                                className="input !h-8 !py-0 text-xs"
+                                value={cr.downtime_tab_id ?? ''}
+                                onChange={(e) =>
+                                  updateCalloutRow(selectedNode, ri, {
+                                    downtime_tab_id: e.target.value ? Number(e.target.value) : null,
+                                  })
+                                }
+                              >
+                                <option value="">تب توقفاتی: پیش‌فرض فلوشیت</option>
+                                {downtimeTabs.map((dt) => (
+                                  <option key={dt.id} value={dt.id}>
+                                    فقط از تب «{dt.name}»
+                                  </option>
+                                ))}
+                              </select>
+                            )}
+                          </div>
                         )}
 
                         {cr.mode === 'text' && (

@@ -58,9 +58,16 @@ class ContractorSerializer(serializers.ModelSerializer):
 
 
 class FailureReasonSerializer(serializers.ModelSerializer):
+    tab_name = serializers.CharField(source="tab.name", read_only=True, default=None)
+
     class Meta:
         model = FailureReason
-        fields = "__all__"
+        fields = ["id", "tab", "tab_name", "title"]
+
+    def validate_tab(self, value):
+        if value is not None and value.tab_type != "downtime":
+            raise serializers.ValidationError("علت خرابی اختصاصی فقط می‌تواند به یک تب توقفاتی متصل شود.")
+        return value
 
 
 class FactorySerializer(serializers.ModelSerializer):
@@ -198,11 +205,12 @@ class FactoryFullDetailSerializer(serializers.ModelSerializer):
         return out
 
     def get_failure_reasons(self, obj):
-        cached = self.context.get("_failure_reasons_data")
-        if cached is None:
-            cached = FailureReasonSerializer(FailureReason.objects.all(), many=True).data
-            self.context["_failure_reasons_data"] = cached
-        return cached
+        from django.db.models import Q
+
+        qs = FailureReason.objects.select_related("tab").filter(
+            Q(tab__isnull=True) | Q(tab__factory_id=obj.id)
+        ).order_by("id")
+        return FailureReasonSerializer(qs, many=True).data
 
     def get_parent_tabs(self, obj):
         tabs = list(getattr(obj, "parent_tabs").all())
@@ -229,6 +237,7 @@ class ProductionLineMinSerializer(serializers.ModelSerializer):
 
 class DeviceLogSerializer(serializers.ModelSerializer):
     efficiency = serializers.ReadOnlyField()
+    tab_name = serializers.CharField(source="tab.name", read_only=True, default=None)
     line = ProductionLineMinSerializer(read_only=True)
     shift = ShiftSerializer(read_only=True)
     device = DeviceSerializer(read_only=True)
@@ -240,6 +249,8 @@ class DeviceLogSerializer(serializers.ModelSerializer):
         model = DeviceLog
         fields = [
             "id",
+            "tab",
+            "tab_name",
             "line",
             "shift",
             "date",
@@ -270,6 +281,7 @@ class DeviceLogWriteSerializer(serializers.ModelSerializer):
     class Meta:
         model = DeviceLog
         fields = [
+            "tab",
             "line",
             "shift",
             "date",
@@ -283,6 +295,24 @@ class DeviceLogWriteSerializer(serializers.ModelSerializer):
             "product_tonnage",
             "tailing_tonnage",
         ]
+
+    def validate(self, attrs):
+        tab = attrs.get("tab") if "tab" in attrs else getattr(self.instance, "tab", None)
+        line = attrs.get("line") if "line" in attrs else getattr(self.instance, "line", None)
+        cause = attrs.get("failure_cause") if "failure_cause" in attrs else getattr(self.instance, "failure_cause", None)
+        if tab is not None:
+            if tab.tab_type != "downtime":
+                raise serializers.ValidationError({"tab": "رکورد توقف فقط می‌تواند به تب توقفاتی متصل شود."})
+            if line is not None and line.factory_id != tab.factory_id:
+                raise serializers.ValidationError({"line": "خط تولید انتخاب‌شده متعلق به کارخانه این تب نیست."})
+            allowed_lines = (tab.type_config or {}).get("allowed_line_ids") or []
+            if allowed_lines and line is not None and line.id not in allowed_lines:
+                raise serializers.ValidationError(
+                    {"line": f"خط تولید «{line.name}» در فهرست خطوط مجاز این تب توقفاتی نیست."}
+                )
+            if cause is not None and cause.tab_id and cause.tab_id != tab.id:
+                raise serializers.ValidationError({"failure_cause": "علت خرابی انتخاب‌شده متعلق به این تب نیست."})
+        return attrs
 
 
 
@@ -444,18 +474,71 @@ class FactoryTabSerializer(serializers.ModelSerializer):
     inputs = FactoryTabInputSerializer(many=True, read_only=True)
     outputs = FactoryTabOutputSerializer(many=True, read_only=True)
     parent_name = serializers.CharField(source="parent.name", read_only=True, default=None)
+    tab_type_label = serializers.SerializerMethodField()
+    tab_type_badge = serializers.SerializerMethodField()
 
     class Meta:
         model = FactoryTab
         fields = [
-            "id", "factory", "parent", "parent_name", "key", "name", "description", "record_type",
+            "id", "factory", "parent", "parent_name",
+            "tab_type", "tab_type_label", "tab_type_badge", "type_config",
+            "key", "name", "description", "record_type",
             "icon", "color", "line_mode", "contractor_mode", "hour_mode",
             "require_line", "contractor_required", "order", "is_active",
             "inputs", "outputs", "created_at", "updated_at",
         ]
         read_only_fields = ["created_at", "updated_at"]
 
+    def get_tab_type_label(self, obj):
+        from .tab_modules import get_tab_module
+
+        return get_tab_module(obj.tab_type).label
+
+    def get_tab_type_badge(self, obj):
+        from .tab_modules import get_tab_module
+
+        return get_tab_module(obj.tab_type).badge_label
+
+    def validate(self, attrs):
+        from .tab_modules import get_tab_module, is_valid_tab_type
+
+        if self.instance is not None:
+            new_type = attrs.get("tab_type")
+            if new_type is not None and new_type != self.instance.tab_type:
+                raise serializers.ValidationError(
+                    {"tab_type": "تغییر نوع تب پس از ساخت امکان‌پذیر نیست."}
+                )
+            tab_type = self.instance.tab_type
+        else:
+            tab_type = attrs.get("tab_type") or "simple"
+            if not is_valid_tab_type(tab_type):
+                raise serializers.ValidationError(
+                    {"tab_type": f"نوع تب «{tab_type}» در سیستم ثبت نشده است."}
+                )
+            attrs["tab_type"] = tab_type
+
+        module = get_tab_module(tab_type)
+        if self.instance is None:
+            if not attrs.get("icon"):
+                attrs["icon"] = module.default_icon
+            if not attrs.get("color"):
+                attrs["color"] = module.default_color
+
+        if "type_config" in attrs or self.instance is None:
+            raw_cfg = attrs.get("type_config")
+            if raw_cfg is None:
+                raw_cfg = module.default_type_config()
+            factory = attrs.get("factory") or (self.instance.factory if self.instance else None)
+            temp_tab = self.instance or FactoryTab(factory=factory, tab_type=tab_type)
+            try:
+                attrs["type_config"] = module.validate_type_config(temp_tab, raw_cfg)
+            except ValueError as e:
+                raise serializers.ValidationError({"type_config": str(e)})
+        return attrs
+
     def create(self, validated_data):
+        from .tab_modules import get_tab_module
+
         if "line_mode" in validated_data:
             validated_data["require_line"] = (validated_data["line_mode"] == "required")
         elif "require_line" in validated_data:
@@ -470,13 +553,20 @@ class FactoryTabSerializer(serializers.ModelSerializer):
             validated_data["hour_mode"] = "required" if validated_data.get("record_type") == "daily" else "disabled"
 
         instance = FactoryTab.objects.create(**validated_data)
-        _sync_tab_nested(instance, self.initial_data)
+        module = get_tab_module(instance.tab_type)
+        if module.capabilities.get("dynamic_inputs") or module.capabilities.get("dynamic_outputs"):
+            _sync_tab_nested(instance, self.initial_data)
+        else:
+            instance.full_clean()
+        module.on_tab_created(instance)
         return instance
 
     def update(self, instance, validated_data):
+        from .tab_modules import get_tab_module
+
         for f in ("parent", "key", "name", "description", "record_type", "icon", "color",
                   "line_mode", "contractor_mode", "hour_mode",
-                  "require_line", "contractor_required", "order", "is_active"):
+                  "require_line", "contractor_required", "order", "is_active", "type_config"):
             if f in validated_data:
                 setattr(instance, f, validated_data[f])
         if "line_mode" in validated_data:
@@ -490,7 +580,16 @@ class FactoryTabSerializer(serializers.ModelSerializer):
             instance.contractor_mode = "required" if validated_data["contractor_required"] else "optional"
 
         instance.save()
-        _sync_tab_nested(instance, self.initial_data)
+        module = get_tab_module(instance.tab_type)
+        if module.capabilities.get("dynamic_inputs") or module.capabilities.get("dynamic_outputs"):
+            _sync_tab_nested(instance, self.initial_data)
+        else:
+            try:
+                instance.full_clean()
+            except DjangoValidationError as e:
+                raise serializers.ValidationError(
+                    {"detail": "; ".join(sum(([str(m) for m in v] for v in e.message_dict.values()), []))}
+                )
         return instance
 
 
@@ -601,15 +700,29 @@ class FactoryTabBriefSerializer(serializers.ModelSerializer):
     inputs = FactoryTabInputSerializer(many=True, read_only=True)
     outputs = FactoryTabOutputSerializer(many=True, read_only=True)
     parent_name = serializers.CharField(source="parent.name", read_only=True, default=None)
+    tab_type_label = serializers.SerializerMethodField()
+    tab_type_badge = serializers.SerializerMethodField()
 
     class Meta:
         model = FactoryTab
         fields = [
-            "id", "parent", "parent_name", "key", "name", "description", "icon", "color",
+            "id", "parent", "parent_name",
+            "tab_type", "tab_type_label", "tab_type_badge", "type_config",
+            "key", "name", "description", "icon", "color",
             "record_type", "line_mode", "contractor_mode", "hour_mode",
             "require_line", "contractor_required", "order",
             "is_active", "inputs", "outputs",
         ]
+
+    def get_tab_type_label(self, obj):
+        from .tab_modules import get_tab_module
+
+        return get_tab_module(obj.tab_type).label
+
+    def get_tab_type_badge(self, obj):
+        from .tab_modules import get_tab_module
+
+        return get_tab_module(obj.tab_type).badge_label
 
 
 class FactoryTabRecordSerializer(serializers.ModelSerializer):
@@ -784,9 +897,9 @@ class FactoryTabReportSerializer(serializers.ModelSerializer):
         read_only_fields = ["created_at", "updated_at"]
 
     def validate(self, attrs):
+        from .tab_modules import get_tab_module
         from .tab_reports import (
             ALLOWED_DOWNTIME_FILTERS,
-            ALLOWED_REPORT_FILTERS,
             build_downtime_tab_proxy,
             normalize_report_filters,
             validate_report_metrics,
@@ -799,7 +912,7 @@ class FactoryTabReportSerializer(serializers.ModelSerializer):
             tab = self.context["tab"]
             attrs["tab"] = tab
 
-        if scope == "downtime":
+        if scope == "downtime" and tab is None:
             if factory is None:
                 raise serializers.ValidationError({"factory": "برای گزارش توقفات، انتخاب کارخانه الزامی است."})
             attrs["factory"] = factory
@@ -809,10 +922,12 @@ class FactoryTabReportSerializer(serializers.ModelSerializer):
         else:
             if tab is None:
                 raise serializers.ValidationError({"tab": "انتخاب تب الزامی است."})
+            attrs["scope"] = "tab"
             if factory is None:
                 attrs["factory"] = tab.factory
-            etab = tab
-            allowed_filters = ALLOWED_REPORT_FILTERS
+            module = get_tab_module(tab.tab_type)
+            etab = module.get_effective_tab(tab)
+            allowed_filters = module.get_allowed_report_filters(tab)
 
         if "filters" in attrs:
             if not isinstance(attrs["filters"], list) or any(f not in allowed_filters for f in attrs["filters"]):
@@ -833,6 +948,7 @@ class FactoryDashboardItemSerializer(serializers.ModelSerializer):
     report_scope = serializers.CharField(source="report.scope", read_only=True)
     tab_id = serializers.IntegerField(source="report.tab_id", read_only=True, default=None)
     tab_name = serializers.CharField(source="report.tab.name", read_only=True, default=None)
+    tab_type = serializers.CharField(source="report.tab.tab_type", read_only=True, default=None)
     parent_tab_name = serializers.CharField(source="report.tab.parent.name", read_only=True, default=None)
     widget_title = serializers.CharField(source="widget.title", read_only=True, default=None)
     widget_type = serializers.CharField(source="widget.widget_type", read_only=True, default=None)
@@ -841,7 +957,7 @@ class FactoryDashboardItemSerializer(serializers.ModelSerializer):
         model = FactoryDashboardItem
         fields = [
             "id", "factory", "title", "report", "report_name", "report_scope",
-            "tab_id", "tab_name", "parent_tab_name",
+            "tab_id", "tab_name", "tab_type", "parent_tab_name",
             "widget", "widget_title", "widget_type",
             "date_range_mode", "date_from", "date_to",
             "col_span", "target_roles", "target_users",

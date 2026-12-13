@@ -1,0 +1,64 @@
+/**
+ * رجیستری مرکزی ماژول‌های تب بچه در فرانت‌اند (Modular Child-Tab Registry).
+ *
+ * هر نوع تب یک ماژول مستقل با React.lazy (Code-Splitting واقعی) است تا هسته تب‌ها
+ * سبک بماند و افزودن نوع تب‌های جدید در آینده هیچ سنگینی به سایر تب‌ها اضافه نکند.
+ */
+
+import { lazy } from 'react'
+import type { TabModuleDefinition } from './types'
+
+const SimpleTabPage = lazy(() => import('./simple/SimpleTabPage'))
+const DowntimeTabPage = lazy(() => import('./downtime/DowntimeTabPage'))
+
+const registry = new Map<string, TabModuleDefinition>()
+
+export function registerTabModule(def: TabModuleDefinition): void {
+  registry.set(def.key, def)
+}
+
+// ── ثبت ماژول‌های پیش‌فرض ──
+registerTabModule({
+  key: 'simple',
+  label: 'تب ساده',
+  badgeLabel: 'ساده',
+  badgeClassName:
+    'bg-slate-100 text-slate-700 ring-1 ring-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700',
+  description: 'فرم ورودی داینامیک، خروجی‌های فرمولی، رکوردهای روزانه/بازه‌ای و گزارش‌ساز',
+  Component: SimpleTabPage,
+})
+
+registerTabModule({
+  key: 'downtime',
+  label: 'تب توقفاتی',
+  badgeLabel: 'توقفاتی',
+  badgeClassName:
+    'bg-rose-50 text-rose-700 ring-1 ring-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:ring-rose-900/60',
+  description: 'ثبت و پایش توقفات خطوط و تجهیزات، شیفت‌ها، علل خرابی و گزارش‌ساز تحلیلی',
+  Component: DowntimeTabPage,
+})
+
+export function getTabModule(tabType?: string | null): TabModuleDefinition {
+  if (tabType && registry.has(tabType)) {
+    return registry.get(tabType)!
+  }
+  return registry.get('simple')!
+}
+
+export function listRegisteredTabModules(): TabModuleDefinition[] {
+  return Array.from(registry.values())
+}
+
+export function getTabTypeBadge(tabType?: string | null): { label: string; className: string } {
+  const mod = registry.get(tabType || 'simple')
+  if (mod) {
+    return { label: mod.badgeLabel, className: mod.badgeClassName }
+  }
+  return {
+    label: tabType || 'ساده',
+    className:
+      'bg-amber-50 text-amber-800 ring-1 ring-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:ring-amber-900/60',
+  }
+}
+
+export type { TabModuleDefinition, TabModuleProps } from './types'

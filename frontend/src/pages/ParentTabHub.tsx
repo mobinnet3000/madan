@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { ArrowLeft, Calendar, ClipboardList, Layers, Lock, Plus, Settings2, Sparkles } from 'lucide-react'
+import { ArrowLeft, Calendar, Layers, Lock, Plus, Settings2, Sparkles } from 'lucide-react'
 import { useFactory } from '../store/FactoryContext'
 import { useAuth } from '../store/AuthContext'
-import { hasPerm } from '../constants'
 import { getVisibleNavigation } from '../components/layout/navConfig'
-import { getFactoryTabRecords } from '../api/factoryTabs'
+import { getFactoryTabCardStats } from '../api/factoryTabs'
 import { formatDate, formatNumber } from '../utils'
 import { tabIcon } from '../utils/tabIcons'
+import { getTabTypeBadge } from '../tabModules/registry'
 import type { FactoryTabBrief } from '../types'
 
 interface ChildPreviewStat {
@@ -38,38 +38,33 @@ export default function ParentTabHub() {
   }, [parentTab, childrenByParent])
 
   useEffect(() => {
-    if (!childTabs.length) {
+    if (!parentTab || !childTabs.length) {
       setStats({})
       return
     }
     let cancelled = false
     setLoadingStats(true)
-    Promise.all(
-      childTabs.map(async (t) => {
-        try {
-          const r = await getFactoryTabRecords({ tab: t.id }, 1, 1)
-          return [t.id, { count: r.count ?? 0, lastDate: r.results[0]?.date_from ?? null }] as const
-        } catch {
-          return [t.id, { count: 0, lastDate: null }] as const
+    getFactoryTabCardStats({ parent: parentTab.id })
+      .then((res) => {
+        if (cancelled) return
+        const map: Record<number, ChildPreviewStat> = {}
+        for (const [k, v] of Object.entries(res || {})) {
+          map[Number(k)] = { count: v?.count ?? 0, lastDate: v?.last_date ?? null }
         }
-      }),
-    ).then((entries) => {
-      if (cancelled) return
-      const map: Record<number, ChildPreviewStat> = {}
-      entries.forEach(([id, val]) => {
-        map[id] = val
+        setStats(map)
       })
-      setStats(map)
-      setLoadingStats(false)
-    })
+      .catch(() => {
+        if (!cancelled) setStats({})
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingStats(false)
+      })
     return () => {
       cancelled = true
     }
-  }, [childTabs])
+  }, [parentTab, childTabs])
 
   const displayName = [user?.first_name, user?.last_name].filter(Boolean).join(' ') || user?.username || 'کاربر گرامی'
-  const showLogsCard =
-    Boolean(parentTab && (parentTab.key === 'processing' || parentTab.name === 'فرآوری') && hasPerm(user?.permissions, 'logs.view'))
 
   if (!parentTab) {
     return (
@@ -135,7 +130,7 @@ export default function ParentTabHub() {
       </div>
 
       {/* کارت‌های خدمات (تب‌های بچه زیرمجموعه این تب مادر) */}
-      {childTabs.length === 0 && !showLogsCard ? (
+      {childTabs.length === 0 ? (
         <div className="card-glass mx-auto max-w-xl p-8 text-center">
           <Layers className="mx-auto mb-3 h-10 w-10 text-[#efa73f]" />
           <h3 className="text-base font-black text-[#0f1821] dark:text-white">
@@ -156,42 +151,11 @@ export default function ParentTabHub() {
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-          {showLogsCard && (
-            <Link
-              to="/logs"
-              className="group flex flex-col overflow-hidden rounded-2xl border border-[#e4ddd2] bg-[#fdf6ec]/95 p-5 shadow-subtle transition-all duration-200 hover:-translate-y-1 hover:border-[#efa73f] hover:shadow-card dark:border-slate-800 dark:bg-slate-900/90"
-            >
-              <div className="flex items-center justify-between gap-3 pb-3 border-b-2 border-[#0f1821]/15 dark:border-slate-700">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#c92127] text-white shadow-xs">
-                    <ClipboardList className="h-4 w-4" />
-                  </span>
-                  <div className="min-w-0">
-                    <h2 className="truncate text-base font-black text-[#0f1821] dark:text-white">
-                      توقفات خط تولید
-                    </h2>
-                    <p className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                      ثبت و پایش توقفات، راندمان و ساعات کارکرد خطوط
-                    </p>
-                  </div>
-                </div>
-                <span className="inline-flex items-center gap-1 rounded-full bg-white/80 px-2.5 py-1 text-[10px] font-bold text-[#0f1821] ring-1 ring-[#e4ddd2] transition group-hover:bg-[#efa73f] dark:bg-slate-800 dark:text-slate-200 dark:ring-slate-700">
-                  ورود <ArrowLeft className="h-3 w-3" />
-                </span>
-              </div>
-              <div className="mt-4 flex flex-1 items-center justify-between rounded-xl bg-[#fae8ce]/75 p-4 dark:bg-slate-800/60">
-                <span className="text-xs font-extrabold text-[#935a1a] dark:text-[#efa73f]">
-                  مدیریت لاگ توقفات و گزارش‌گیری خطوط تولید
-                </span>
-                <span className="rounded-lg bg-white/80 px-2.5 py-1 text-[11px] font-bold text-[#0f1821] dark:bg-slate-900 dark:text-slate-200">
-                  بخش فرآوری
-                </span>
-              </div>
-            </Link>
-          )}
           {childTabs.map((tab) => {
             const Icon = tabIcon(tab.icon)
             const st = stats[tab.id]
+            const typeBadge = getTabTypeBadge(tab.tab_type)
+            const isDowntime = tab.tab_type === 'downtime'
             return (
               <Link
                 key={tab.id}
@@ -205,9 +169,14 @@ export default function ParentTabHub() {
                       <Icon className="h-4 w-4" />
                     </span>
                     <div className="min-w-0">
-                      <h2 className="truncate text-base font-black text-[#0f1821] dark:text-white">
-                        {tab.name}
-                      </h2>
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <h2 className="truncate text-base font-black text-[#0f1821] dark:text-white">
+                          {tab.name}
+                        </h2>
+                        <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${typeBadge.className}`}>
+                          {tab.tab_type_badge || typeBadge.label}
+                        </span>
+                      </div>
                       {tab.description && (
                         <p className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
                           {tab.description}
@@ -230,12 +199,12 @@ export default function ParentTabHub() {
                       <div className="mt-1 text-2xl font-black text-[#c92127] dark:text-rose-400">
                         {loadingStats ? '...' : formatNumber(st?.count ?? 0)}
                         <span className="mr-1.5 text-xs font-bold text-[#0f1821]/70 dark:text-slate-300">
-                          رکورد ثبت‌شده
+                          {isDowntime ? 'رویداد توقف' : 'رکورد ثبت‌شده'}
                         </span>
                       </div>
                     </div>
                     <span className="rounded-lg bg-white/80 px-2.5 py-1 text-[11px] font-bold text-[#0f1821] dark:bg-slate-900 dark:text-slate-200">
-                      {tab.record_type === 'daily' ? 'ثبت روزانه' : 'بازه تاریخی'}
+                      {isDowntime ? 'تب توقفاتی' : tab.record_type === 'daily' ? 'ثبت روزانه' : 'بازه تاریخی'}
                     </span>
                   </div>
 
@@ -245,7 +214,9 @@ export default function ParentTabHub() {
                       {st?.lastDate ? `آخرین ثبت: ${formatDate(st.lastDate)}` : 'هنوز رکوردی ثبت نشده'}
                     </span>
                     <span>
-                      {tab.inputs?.length ?? 0} ورودی · {tab.outputs?.length ?? 0} خروجی
+                      {isDowntime
+                        ? 'ثبت توقف، راندمان و گزارش‌ساز'
+                        : `${tab.inputs?.length ?? 0} ورودی · ${tab.outputs?.length ?? 0} خروجی`}
                     </span>
                   </div>
                 </div>

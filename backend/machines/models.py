@@ -39,6 +39,14 @@ class Shift(models.Model):
 
 
 class FailureReason(models.Model):
+    tab = models.ForeignKey(
+        "FactoryTab",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="failure_reasons",
+        verbose_name="تب توقفاتی (خالی = عمومی کارخانه)",
+    )
     title = models.CharField(max_length=100, verbose_name="عنوان خرابی")
 
     class Meta:
@@ -217,6 +225,14 @@ class Device(models.Model):
 
 
 class DeviceLog(models.Model):
+    tab = models.ForeignKey(
+        "FactoryTab",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="device_logs",
+        verbose_name="تب توقفاتی",
+    )
     line = models.ForeignKey(
         ProductionLine,
         on_delete=models.CASCADE,
@@ -263,6 +279,8 @@ class DeviceLog(models.Model):
         indexes = [
             models.Index(fields=["line", "date"]),
             models.Index(fields=["date", "shift"]),
+            models.Index(fields=["tab", "date"]),
+            models.Index(fields=["tab", "line", "date"]),
         ]
 
     def __str__(self):
@@ -292,6 +310,24 @@ class DeviceLog(models.Model):
             raise ValidationError(
                 {"shift": "شیفت انتخاب‌شده متعلق به این خط تولید نیست."}
             )
+        if self.tab_id:
+            if self.tab.tab_type != "downtime":
+                raise ValidationError(
+                    {"tab": "رکورد توقف فقط می‌تواند به یک تب از نوع «توقفاتی» متصل شود."}
+                )
+            if self.line_id and self.line.factory_id != self.tab.factory_id:
+                raise ValidationError(
+                    {"line": "خط تولید انتخاب‌شده متعلق به کارخانه‌ی این تب توقفاتی نیست."}
+                )
+            allowed_lines = (self.tab.type_config or {}).get("allowed_line_ids") or []
+            if allowed_lines and self.line_id and self.line_id not in allowed_lines:
+                raise ValidationError(
+                    {"line": f"خط تولید «{self.line.name}» در فهرست خطوط مجاز این تب توقفاتی نیست."}
+                )
+            if self.failure_cause_id and self.failure_cause.tab_id and self.failure_cause.tab_id != self.tab_id:
+                raise ValidationError(
+                    {"failure_cause": "علت خرابی انتخاب‌شده متعلق به این تب توقفاتی نیست."}
+                )
 
     def save(self, *args, **kwargs):
         self.full_clean()
@@ -457,7 +493,7 @@ def ensure_default_parent_tabs(factory):
 
 
 class FactoryTab(models.Model):
-    """تب داینامیک کارخانه — ساختار یکسان: ورودی‌ها + خروجی‌های فرمولی."""
+    """تب بچه داینامیک کارخانه — هویت مشترک و ماژول‌محور (tab_type از رجیستری tab_modules)."""
 
     factory = models.ForeignKey(
         Factory,
@@ -472,6 +508,17 @@ class FactoryTab(models.Model):
         blank=True,
         related_name="children",
         verbose_name="تب مادر",
+    )
+    tab_type = models.CharField(
+        max_length=40,
+        default="simple",
+        db_index=True,
+        verbose_name="نوع تب",
+    )
+    type_config = models.JSONField(
+        default=dict,
+        blank=True,
+        verbose_name="تنظیمات اختصاصی نوع تب",
     )
     key = models.SlugField(max_length=60, verbose_name="کلید (Key)")
     name = models.CharField(max_length=100, verbose_name="نام تب")
@@ -526,7 +573,20 @@ class FactoryTab(models.Model):
 
     def clean(self):
         super().clean()
-        if self.pk:
+        from .tab_modules import get_tab_module, is_valid_tab_type
+
+        if not self.tab_type:
+            self.tab_type = "simple"
+        if not is_valid_tab_type(self.tab_type):
+            raise ValidationError({"tab_type": f"نوع تب «{self.tab_type}» در سیستم ثبت نشده است."})
+
+        module = get_tab_module(self.tab_type)
+        try:
+            self.type_config = module.validate_type_config(self, self.type_config or {})
+        except ValueError as e:
+            raise ValidationError({"type_config": str(e)})
+
+        if self.pk and module.capabilities.get("dynamic_outputs"):
             from .factory_tabs import (
                 validate_output_formula_for_tab,
                 validate_outputs_no_cycle_tab,
@@ -808,22 +868,26 @@ class FactoryTabReport(models.Model):
 
     @property
     def effective_tab(self):
+        if self.tab_id:
+            from .tab_modules import get_tab_module
+
+            return get_tab_module(self.tab.tab_type).get_effective_tab(self.tab)
         if self.scope == "downtime":
             from .tab_reports import build_downtime_tab_proxy
 
             return build_downtime_tab_proxy(self.factory)
-        return self.tab
+        return None
 
     def clean(self):
         super().clean()
+        from .tab_modules import get_tab_module
         from .tab_reports import (
             ALLOWED_DOWNTIME_FILTERS,
-            ALLOWED_REPORT_FILTERS,
             normalize_report_filters,
             validate_report_metrics,
         )
 
-        if self.scope == "downtime":
+        if self.scope == "downtime" and not self.tab_id:
             if not self.factory_id:
                 raise ValidationError({"factory": "برای گزارش توقفات، انتخاب کارخانه الزامی است."})
             self.tab = None
@@ -831,9 +895,10 @@ class FactoryTabReport(models.Model):
         else:
             if not self.tab_id:
                 raise ValidationError({"tab": "انتخاب تب برای گزارش الزامی است."})
+            self.scope = "tab"
             if not self.factory_id and self.tab_id:
                 self.factory = self.tab.factory
-            allowed_filters = ALLOWED_REPORT_FILTERS
+            allowed_filters = get_tab_module(self.tab.tab_type).get_allowed_report_filters(self.tab)
 
         if self.filters is None:
             self.filters = []

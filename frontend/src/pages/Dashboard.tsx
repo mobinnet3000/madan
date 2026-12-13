@@ -569,11 +569,19 @@ export default function Dashboard() {
               }}
             >
               <option value="">— انتخاب گزارش —</option>
-              {reports.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.scope === 'downtime' ? 'توقفات خط تولید' : `تب #${r.tab}`} — {r.name} ({r.widgets?.length ?? 0} ویجت)
-                </option>
-              ))}
+              {reports.map((r) => {
+                const tabObj = (selectedFactory?.report_tabs ?? []).find((t) => t.id === r.tab)
+                const tabLabel = tabObj
+                  ? `${tabObj.name}${tabObj.tab_type_badge ? ` (${tabObj.tab_type_badge})` : ''}`
+                  : r.scope === 'downtime'
+                    ? 'توقفات خط تولید'
+                    : `تب #${r.tab}`
+                return (
+                  <option key={r.id} value={r.id}>
+                    {tabLabel} — {r.name} ({r.widgets?.length ?? 0} ویجت)
+                  </option>
+                )
+              })}
             </select>
             {reports.length === 0 && (
               <p className="mt-1 text-[11px] text-amber-600">

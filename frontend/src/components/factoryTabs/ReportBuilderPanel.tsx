@@ -128,13 +128,14 @@ export default function ReportBuilderPanel({
 }) {
   const { user } = useAuth()
   const { notify } = useToast()
-  const isDowntime = scope === 'downtime'
+  const isLegacyDowntimeScope = scope === 'downtime' && (!tab || !tab.id)
+  const isDowntime = scope === 'downtime' || tab?.tab_type === 'downtime'
   const canManage = Boolean(
     user?.is_superuser ||
       user?.role === 'admin' ||
       hasPerm(user?.permissions, 'factory-tabs.widgets') ||
       hasPerm(user?.permissions, 'factory-tabs.manage') ||
-      (!isDowntime && (hasTabPerm(user?.permissions, tab?.id, 'widgets') || hasTabPerm(user?.permissions, tab?.id, 'manage'))),
+      (tab?.id && (hasTabPerm(user?.permissions, tab.id, 'widgets') || hasTabPerm(user?.permissions, tab.id, 'manage'))),
   )
   const allowedFilters = isDowntime ? DOWNTIME_FILTERS : TAB_FILTERS
 
@@ -266,11 +267,11 @@ export default function ReportBuilderPanel({
   }, [numericRefs, metricKeys])
 
   const load = useCallback(async () => {
-    if (!tab || (isDowntime && !factoryId)) { setLoading(false); setReports([]); setReportId(''); return }
+    if (!tab || (isLegacyDowntimeScope && !factoryId)) { setLoading(false); setReports([]); setReportId(''); return }
     setLoading(true)
     try {
       const [list, vars] = await Promise.all([
-        isDowntime
+        isLegacyDowntimeScope
           ? getFactoryTabReports({ scope: 'downtime', factory: factoryId! })
           : getFactoryTabReports({ tab: tab.id }),
         isDowntime
@@ -286,7 +287,7 @@ export default function ReportBuilderPanel({
       })
     } catch (e: unknown) { notify(e instanceof Error ? e.message : 'خطا در دریافت گزارش‌ها', 'error') }
     finally { setLoading(false) }
-  }, [tab, isDowntime, factoryId, notify])
+  }, [tab, isLegacyDowntimeScope, isDowntime, factoryId, notify])
 
   useEffect(() => { load() }, [load])
 
@@ -332,7 +333,7 @@ export default function ReportBuilderPanel({
       if (!m.formula.trim()) { notify(`فرمول متریک «${m.key}» خالی است`, 'error'); return }
     }
     const buildReportTarget = () =>
-      isDowntime
+      isLegacyDowntimeScope
         ? { scope: 'downtime' as const, factory: factoryId!, tab: null }
         : { scope: 'tab' as const, tab: tab!.id }
 
@@ -372,11 +373,11 @@ export default function ReportBuilderPanel({
 
   // ایجاد خودکار گزارش کامل با ۳ ویجت هوشمند
   const createDefaultReportWithWidgets = async () => {
-    if (!tab || (isDowntime && !factoryId)) return
+    if (!tab || (isLegacyDowntimeScope && !factoryId)) return
     setSaving(true)
     try {
       const rep = await createFactoryTabReport({
-        ...(isDowntime ? { scope: 'downtime' as const, factory: factoryId!, tab: null } : { tab: tab.id }),
+        ...(isLegacyDowntimeScope ? { scope: 'downtime' as const, factory: factoryId!, tab: null } : { scope: 'tab' as const, tab: tab.id }),
         name: name.trim() || `گزارش جامع ${tab.name}`,
         description: 'گزارش تحلیلی همراه با ویجت‌های شاخص، نمودار و جدول',
         is_default: true,

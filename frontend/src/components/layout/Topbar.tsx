@@ -11,7 +11,6 @@ import {
   LayoutGrid,
   ShieldCheck,
   SlidersHorizontal,
-  ClipboardList,
   Lock,
 } from 'lucide-react'
 import { useFactory } from '../../store/FactoryContext'
@@ -91,10 +90,6 @@ export default function Topbar() {
         return found && found.is_active ? found : null
       }
     }
-    if (location.pathname.startsWith('/logs')) {
-      const found = visibleParentTabs.find((p) => p.key === 'processing' || p.name === 'فرآوری')
-      return found && found.is_active ? found : null
-    }
     return null
   }, [location.pathname, visibleParentTabs, visibleChildTabs])
 
@@ -113,7 +108,6 @@ export default function Topbar() {
   const rightParents = visibleParentTabs.slice(0, splitIdx)
   const leftParents = visibleParentTabs.slice(splitIdx)
 
-  const canLogs = hasPerm(user?.permissions, 'logs.view')
   const canManageDashboard = isAdmin || hasPerm(user?.permissions, 'settings.manage')
   const canSeeManagementMenu = isAdmin || hasPerm(user?.permissions, 'management.menu')
   const managementItems = coreItems.filter((it) => it.to !== '/' && it.to !== '/logs')
@@ -405,26 +399,6 @@ export default function Topbar() {
                       </Fragment>
                     )
                   })}
-
-                  {(activeParent.key === 'processing' || activeParent.name === 'فرآوری') && canLogs && (
-                    <>
-                      <span className="h-4 w-px shrink-0 bg-[#0f1821]/25" />
-                      <NavLink
-                        to="/logs"
-                        className={({ isActive }) =>
-                          classNames(
-                            'flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-extrabold transition whitespace-nowrap',
-                            isActive
-                              ? 'bg-[#0f1821] text-[#efa73f] shadow-sm'
-                              : 'text-[#0f1821] hover:bg-black/10',
-                          )
-                        }
-                      >
-                        <ClipboardList className="h-3.5 w-3.5 shrink-0" />
-                        <span>توقفات خط تولید</span>
-                      </NavLink>
-                    </>
-                  )}
                 </div>
               </div>
 

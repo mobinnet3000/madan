@@ -25,6 +25,7 @@ from .views import (
     factory_tab_input_detail_view,
     factory_tab_outputs_view,
     factory_tab_output_detail_view,
+    factory_tab_types_view,
     factory_tab_schema_view,
     formula_validate_tab_view,
     factory_tab_report_widgets_view,
@@ -57,6 +58,11 @@ router.register(r"factory-tab-reports", FactoryTabReportViewSet, basename="facto
 
 urlpatterns = [
     # باید قبل از router باشد تا "types" به‌عنوان pk تفسیر نشود
+    path(
+        "api/factory-tabs/types/",
+        factory_tab_types_view,
+        name="factory-tab-types",
+    ),
     path(
         "api/factory-tab-reports/types/",
         factory_tab_report_types_view,

@@ -81,9 +81,13 @@ export default function Reports() {
   const [exporting, setExporting] = useState<ExportFormat | null>(null)
   const [showExportMenu, setShowExportMenu] = useState(false)
 
+  const downtimeTabs = useMemo(
+    () => (selectedFactory?.report_tabs ?? []).filter((t) => t.is_active && t.tab_type === 'downtime'),
+    [selectedFactory?.report_tabs],
+  )
   const allDevices = useMemo(() => (selectedFactory?.lines ?? []).flatMap(l => l.devices.map(d => ({ ...d, lineName: l.name }))), [selectedFactory])
 
-  const isFiltered = report.chips.length > 0 || !!report.filters.date_from || !!report.filters.date_to || !!report.filters.search
+  const isFiltered = report.chips.length > 0 || !!report.filters.tab || !!report.filters.date_from || !!report.filters.date_to || !!report.filters.search
   const activePreset = useMemo(() => {
     if (!report.filters.date_from && !report.filters.date_to) return 'all'
     return null
@@ -286,6 +290,21 @@ export default function Reports() {
       <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
         <div className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center gap-2">
+            {downtimeTabs.length > 0 && (
+              <select
+                className="input !h-9 !w-auto !min-w-[180px] !rounded-xl !py-0 text-sm font-bold"
+                value={report.filters.tab ?? ''}
+                onChange={(e) => report.setFilter('tab', e.target.value)}
+                title="فیلتر بر اساس تب توقفاتی"
+              >
+                <option value="">همه تب‌های توقفاتی ({downtimeTabs.length})</option>
+                {downtimeTabs.map((dt) => (
+                  <option key={dt.id} value={String(dt.id)}>
+                    تب توقفاتی: {dt.name}
+                  </option>
+                ))}
+              </select>
+            )}
             <div className="relative min-w-[180px] flex-1 max-w-[380px]">
               <Search className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input className="input !h-9 !rounded-xl !py-0 pr-9 text-sm" placeholder="جستجو خط، دستگاه، علت..." value={report.filters.search} onChange={e => report.setSearch(e.target.value)} />

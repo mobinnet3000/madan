@@ -25,10 +25,6 @@ export default function MobileBottomNav() {
       const child = visibleChildTabs.find((t) => t.id === Number(cm[1]))
       if (child?.parent) return child.parent
     }
-    if (location.pathname.startsWith('/logs')) {
-      const p = visibleParentTabs.find((pt) => pt.key === 'processing' || pt.name === 'فرآوری')
-      if (p) return p.id
-    }
     return null
   }, [location.pathname, visibleChildTabs, visibleParentTabs])
 

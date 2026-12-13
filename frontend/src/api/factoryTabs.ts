@@ -15,6 +15,7 @@ import type {
   FactoryTabReportRun,
   FactoryTabReportTypes,
   FactoryTabSchema,
+  FactoryTabTypeMeta,
   FactoryTabWidget,
 } from '../types'
 
@@ -67,6 +68,16 @@ export const updatePdfTemplate = (id: number, payload: Record<string, unknown>) 
 
 export const deletePdfTemplate = (id: number) =>
   api.delete(`/pdf-templates/${id}/`)
+
+export const getFactoryTabTypes = () =>
+  api.get<FactoryTabTypeMeta[]>('/factory-tabs/types/').then((r) => r.data)
+
+export const getFactoryTabCardStats = (filters: { factory?: number; parent?: number } = {}) =>
+  api
+    .get<Record<string, { count: number; last_date: string | null }>>('/factory-tabs/card-stats/', {
+      params: filters,
+    })
+    .then((r) => r.data)
 
 export const getFactoryTabs = (filters: { factory?: number; active?: number } = {}) =>
   api.get<FactoryTabFull[]>('/factory-tabs/', { params: filters }).then((r) => r.data)
@@ -262,10 +273,10 @@ export const getFactoryTabReports = (
 ) =>
   api.get<FactoryTabReport[]>('/factory-tab-reports/', { params: filters }).then((r) => r.data)
 
-export const getDowntimeReportSchema = (factoryId: number) =>
+export const getDowntimeReportSchema = (factoryId: number, tabId?: number) =>
   api
     .get<FactoryTabBrief>('/factory-tab-reports/downtime-schema/', {
-      params: { factory: factoryId },
+      params: tabId ? { tab: tabId, factory: factoryId } : { factory: factoryId },
     })
     .then((r) => r.data)
 

@@ -304,6 +304,7 @@ class DeviceAdmin(AttributeFieldsAdminMixin, admin.ModelAdmin):
 @admin.register(DeviceLog)
 class DeviceLogAdmin(admin.ModelAdmin):
     list_display = (
+        "tab",
         "line",
         "date",
         "shift",
@@ -313,8 +314,9 @@ class DeviceLogAdmin(admin.ModelAdmin):
         "failure_cause",
         "device",
     )
-    list_filter = ("line__factory", "line", "shift", "failure_cause", "date")
+    list_filter = ("tab", "line__factory", "line", "shift", "failure_cause", "date")
     search_fields = (
+        "tab__name",
         "line__name",
         "device__name",
         "failure_description",
@@ -323,7 +325,7 @@ class DeviceLogAdmin(admin.ModelAdmin):
     readonly_fields = ("created_at", "efficiency")
 
     fieldsets = (
-        ("اطلاعات کلی", {"fields": ("line", "date", "shift")}),
+        ("اطلاعات کلی", {"fields": ("tab", "line", "date", "shift")}),
         (
             "اطلاعات خرابی / توقف",
             {
@@ -510,8 +512,8 @@ class FactoryTabOutputInline(admin.StackedInline):
 
 @admin.register(FactoryTab)
 class FactoryTabAdmin(admin.ModelAdmin):
-    list_display = ("factory", "name", "key", "icon", "record_type", "reports_link", "inputs_count", "outputs_count", "is_active", "updated_at")
-    list_filter = ("factory", "record_type", "is_active", "icon")
+    list_display = ("factory", "name", "tab_type", "key", "icon", "record_type", "reports_link", "inputs_count", "outputs_count", "is_active", "updated_at")
+    list_filter = ("factory", "tab_type", "record_type", "is_active", "icon")
     search_fields = ("name", "key", "factory__name")
 
     class Media:

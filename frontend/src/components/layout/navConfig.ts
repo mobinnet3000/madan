@@ -39,6 +39,8 @@ export function getVisibleNavigation(
 
   const coreItems = CORE_NAV_ITEMS.filter((it) => !it.perm || hasPerm(perms, it.perm))
 
+  const canLogs = hasPerm(perms, 'logs.view') || hasPerm(perms, 'logs.reports')
+
   const allActiveChildTabs: FactoryTabBrief[] = (factory?.report_tabs ?? []).filter(
     (t) =>
       t.is_active &&
@@ -46,7 +48,8 @@ export function getVisibleNavigation(
         hasTabPerm(perms, t.id, 'view') ||
         hasTabPerm(perms, t.id, 'manage') ||
         hasTabPerm(perms, t.id, 'widgets') ||
-        hasTabPerm(perms, t.id, 'reports')),
+        hasTabPerm(perms, t.id, 'reports') ||
+        (t.tab_type === 'downtime' && canLogs)),
   )
 
   const canFactoryTabs = isAdmin || hasPerm(perms, 'factory-tabs.view') || allActiveChildTabs.length > 0
@@ -70,14 +73,12 @@ export function getVisibleNavigation(
   }
 
   // Show all inactive parent tabs (so clicking them shows the locked/purchase message)
-  // and show active parent tabs if user can manage OR has >= 1 accessible child (or processing with logs)
-  const canLogs = hasPerm(perms, 'logs.view')
+  // and show active parent tabs if user can manage OR has >= 1 accessible child
   const visibleParentTabs = allParentTabs.filter(
     (pt) =>
       !pt.is_active ||
       canManageTabs ||
-      (childrenByParent.get(pt.id)?.length ?? 0) > 0 ||
-      (canLogs && (pt.key === 'processing' || pt.name === 'فرآوری')),
+      (childrenByParent.get(pt.id)?.length ?? 0) > 0,
   )
 
   return {

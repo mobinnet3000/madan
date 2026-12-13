@@ -9,7 +9,7 @@ class DeviceLogFilter(django_filters.FilterSet):
 
     class Meta:
         model = DeviceLog
-        fields = ["line", "lines", "shift", "device", "failure_cause", "date"]
+        fields = ["tab", "line", "lines", "shift", "device", "failure_cause", "date"]
 
 
 class FactoryTabRecordFilter(django_filters.FilterSet):
