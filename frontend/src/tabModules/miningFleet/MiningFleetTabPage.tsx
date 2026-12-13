@@ -86,9 +86,6 @@ export default function MiningFleetTabPage({ tab }: TabModuleProps) {
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-lg font-black text-[#0f1821] dark:text-white">{tab.name}</h1>
-                <span className="badge bg-orange-50 text-orange-700 ring-1 ring-orange-200 dark:bg-orange-950/40 dark:text-orange-300 dark:ring-orange-900">
-                  مدیریت ناوگان و چرخه حمل
-                </span>
                 {bootstrap?.tab.factory_name && <span className="chip">{bootstrap.tab.factory_name}</span>}
               </div>
               <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">

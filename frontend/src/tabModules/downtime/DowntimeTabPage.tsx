@@ -632,9 +632,6 @@ export default function DowntimeTabPage({ tab: selectedTab }: TabModuleProps) {
             <div>
               <h1 className="flex flex-wrap items-center gap-2 text-lg font-black tracking-tight text-[#0f1821] dark:text-white sm:text-xl">
                 <span>{selectedTab.name}</span>
-                <span className="rounded-full bg-rose-50 px-2.5 py-0.5 text-[11px] font-bold text-rose-700 ring-1 ring-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:ring-rose-900/60">
-                  {selectedTab.tab_type_badge || 'توقفاتی'}
-                </span>
                 <span className="chip !text-xs font-extrabold">
                   {selectedFactory?.name ?? '—'}
                 </span>

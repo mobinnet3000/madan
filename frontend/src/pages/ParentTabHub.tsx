@@ -7,7 +7,6 @@ import { getVisibleNavigation } from '../components/layout/navConfig'
 import { getFactoryTabCardStats } from '../api/factoryTabs'
 import { formatDate, formatNumber } from '../utils'
 import { tabIcon } from '../utils/tabIcons'
-import { getTabTypeBadge } from '../tabModules/registry'
 import type { FactoryTabBrief } from '../types'
 
 interface ChildPreviewStat {
@@ -154,7 +153,6 @@ export default function ParentTabHub() {
           {childTabs.map((tab) => {
             const Icon = tabIcon(tab.icon)
             const st = stats[tab.id]
-            const typeBadge = getTabTypeBadge(tab.tab_type)
             const isDowntime = tab.tab_type === 'downtime'
             const isExplorationDrilling = tab.tab_type === 'exploration_drilling'
             const isFleetHaulage = tab.tab_type === 'fleet_haulage'
@@ -171,14 +169,9 @@ export default function ParentTabHub() {
                       <Icon className="h-4 w-4" />
                     </span>
                     <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <h2 className="truncate text-base font-black text-[#0f1821] dark:text-white">
-                          {tab.name}
-                        </h2>
-                        <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${typeBadge.className}`}>
-                          {tab.tab_type_badge || typeBadge.label}
-                        </span>
-                      </div>
+                      <h2 className="truncate text-base font-black text-[#0f1821] dark:text-white">
+                        {tab.name}
+                      </h2>
                       {tab.description && (
                         <p className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
                           {tab.description}
@@ -211,17 +204,6 @@ export default function ParentTabHub() {
                         </span>
                       </div>
                     </div>
-                    <span className="rounded-lg bg-white/80 px-2.5 py-1 text-[11px] font-bold text-[#0f1821] dark:bg-slate-900 dark:text-slate-200">
-                      {isDowntime
-                        ? 'تب توقفاتی'
-                        : isExplorationDrilling
-                          ? 'مدیریت حفاری اکتشافی'
-                          : isFleetHaulage
-                            ? 'ناوگان و چرخه حمل'
-                            : tab.record_type === 'daily'
-                              ? 'ثبت روزانه'
-                              : 'بازه تاریخی'}
-                    </span>
                   </div>
 
                   <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#e4ddd2]/70 pt-3 text-[11px] font-semibold text-slate-600 dark:border-slate-700 dark:text-slate-300">

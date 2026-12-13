@@ -80,9 +80,6 @@ export default function ExplorationDrillingTabPage({ tab }: TabModuleProps) {
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-lg font-black text-[#0f1821] dark:text-white">{tab.name}</h1>
-                <span className="badge bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:ring-emerald-900">
-                  مدیریت حفاری اکتشافی
-                </span>
                 {bootstrap?.tab.factory_name && (
                   <span className="chip">{bootstrap.tab.factory_name}</span>
                 )}
