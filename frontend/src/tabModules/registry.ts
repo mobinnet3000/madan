@@ -13,6 +13,9 @@ const DowntimeTabPage = lazy(() => import('./downtime/DowntimeTabPage'))
 const ExplorationDrillingTabPage = lazy(
   () => import('./explorationDrilling/ExplorationDrillingTabPage'),
 )
+const MiningFleetTabPage = lazy(
+  () => import('./miningFleet/MiningFleetTabPage'),
+)
 
 const registry = new Map<string, TabModuleDefinition>()
 
@@ -50,6 +53,17 @@ registerTabModule({
   description:
     'مدیریت پروژه‌ها و گمانه‌ها، گزارش روزانه حفاری، تحلیل توقفات و تجهیزات، مغزه‌گیری و RQD، هزینه‌ها و داشبورد اکتشاف',
   Component: ExplorationDrillingTabPage,
+})
+
+registerTabModule({
+  key: 'fleet_haulage',
+  label: 'چرخه بارگیری و حمل و مدیریت ناوگان',
+  badgeLabel: 'ناوگان و حمل',
+  badgeClassName:
+    'bg-orange-50 text-orange-700 ring-1 ring-orange-200 dark:bg-orange-950/40 dark:text-orange-300 dark:ring-orange-900/60',
+  description:
+    'مدیریت ناوگان معدنی، عملکرد روزانه تجهیزات، تحلیل ۶ مرحله‌ای چرخه حمل، هماهنگی بارگیری-حمل، توقفات، جابه‌جایی مواد و هزینه‌ها',
+  Component: MiningFleetTabPage,
 })
 
 export function getTabModule(tabType?: string | null): TabModuleDefinition {

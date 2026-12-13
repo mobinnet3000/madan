@@ -157,6 +157,7 @@ export default function ParentTabHub() {
             const typeBadge = getTabTypeBadge(tab.tab_type)
             const isDowntime = tab.tab_type === 'downtime'
             const isExplorationDrilling = tab.tab_type === 'exploration_drilling'
+            const isFleetHaulage = tab.tab_type === 'fleet_haulage'
             return (
               <Link
                 key={tab.id}
@@ -204,7 +205,9 @@ export default function ParentTabHub() {
                             ? 'رویداد توقف'
                             : isExplorationDrilling
                               ? 'گزارش / گمانه'
-                              : 'رکورد ثبت‌شده'}
+                              : isFleetHaulage
+                                ? 'گزارش / تجهیز'
+                                : 'رکورد ثبت‌شده'}
                         </span>
                       </div>
                     </div>
@@ -213,9 +216,11 @@ export default function ParentTabHub() {
                         ? 'تب توقفاتی'
                         : isExplorationDrilling
                           ? 'مدیریت حفاری اکتشافی'
-                          : tab.record_type === 'daily'
-                            ? 'ثبت روزانه'
-                            : 'بازه تاریخی'}
+                          : isFleetHaulage
+                            ? 'ناوگان و چرخه حمل'
+                            : tab.record_type === 'daily'
+                              ? 'ثبت روزانه'
+                              : 'بازه تاریخی'}
                     </span>
                   </div>
 
@@ -229,7 +234,9 @@ export default function ParentTabHub() {
                         ? 'ثبت توقف، راندمان و گزارش‌ساز'
                         : isExplorationDrilling
                           ? 'پروژه‌ها، گمانه‌ها، CR/RQD، توقفات و هزینه‌ها'
-                          : `${tab.inputs?.length ?? 0} ورودی · ${tab.outputs?.length ?? 0} خروجی`}
+                          : isFleetHaulage
+                            ? 'ناوگان، چرخه ۶ مرحله‌ای حمل، جابه‌جایی مواد و هزینه‌ها'
+                            : `${tab.inputs?.length ?? 0} ورودی · ${tab.outputs?.length ?? 0} خروجی`}
                     </span>
                   </div>
                 </div>

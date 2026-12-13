@@ -58,6 +58,7 @@ INSTALLED_APPS = [
     'accounts',
     'machines',
     'exploration_drilling',
+    'mining_fleet',
 ]
 
 # ── Middleware ──
