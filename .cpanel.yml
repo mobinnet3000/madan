@@ -1,7 +1,9 @@
 ---
 deployment:
   tasks:
-    - export DEPLOYPATH=$HOME/madan
     - export DJANGO_ENV=production
     - export PYTHONIOENCODING=utf-8
-    - cd $DEPLOYPATH && bash deploy.sh 2>&1 || true
+    - export DEPLOYPATH="${PWD}"
+    - '[ -f "$DEPLOYPATH/deploy.sh" ] || DEPLOYPATH="$HOME/mback.ba3tani.ir"'
+    - '[ -f "$DEPLOYPATH/deploy.sh" ] || DEPLOYPATH="$HOME/madan"'
+    - cd "$DEPLOYPATH" && bash deploy.sh 2>&1 || true

@@ -4,6 +4,10 @@ from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
 ROOT_DIR = BASE_DIR.parent
+
+os.environ.setdefault("DJANGO_ENV", "production")
+os.environ.setdefault("PYTHONIOENCODING", "utf-8")
+
 _extra = os.environ.get("MADAN_EXTRA_PATH", "")
 candidates = [str(BASE_DIR), str(ROOT_DIR)]
 if _extra:
@@ -13,11 +17,8 @@ for p in candidates:
     if p not in sys.path:
         sys.path.insert(0, p)
 
-os.environ.setdefault(
-    "DJANGO_SETTINGS_MODULE",
-    "core.settings"
-)
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "core.settings")
 
-from django.core.wsgi import get_wsgi_application
+from django.core.wsgi import get_wsgi_application  # noqa: E402
 
 application = get_wsgi_application()

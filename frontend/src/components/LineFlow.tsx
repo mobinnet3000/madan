@@ -7,23 +7,11 @@ import { LINE_TYPE_STYLE, LINE_TYPE_LABELS } from '../constants'
 
 function imgUrl(path: string | null): string | null {
   if (!path) return null;
-  
-  // اگر آدرس از قبل کامل است
   if (path.startsWith('http://') || path.startsWith('https://')) {
     return path;
   }
-  
-  // مرتب‌سازی اسلش اول
-  let formattedPath = path.startsWith('/') ? path : `/${path}`;
-  
-  // اضافه کردن مسیر صحیح بک‌اند اگر وجود نداشت
-  if (!formattedPath.startsWith('/backend/media/')) {
-    // اصلاح /media/ به /backend/media/
-    formattedPath = formattedPath.replace(/^\/media\//, '/backend/media/');
-  }
-  
-  // اضافه کردن دامنه بک‌اند
-  return `https://mback.ba3tani.ir${formattedPath}`;
+  const formattedPath = path.startsWith('/') ? path : `/${path}`;
+  return formattedPath.replace(/^\/backend\/media\//, '/media/');
 }
 
 function DeviceImage({ device }: { device: Device }) {
