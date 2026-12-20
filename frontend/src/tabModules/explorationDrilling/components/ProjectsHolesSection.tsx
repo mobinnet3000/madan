@@ -478,9 +478,8 @@ export default function ProjectsHolesSection({
         <div className="card p-4">
           {visibleProjects.length === 0 ? (
             <EmptyState
-              title={showArchived ? 'پروژه بایگانی‌شده‌ای وجود ندارد' : 'هنوز پروژه حفاری اکتشافی ثبت نشده است'}
-              description="با تعریف پروژه، می‌توانید گمانه‌ها، گزارش‌های روزانه، مغزه‌گیری و بودجه حفاری را به آن متصل کنید."
-              action={caps.can_create && !showArchived ? <button className="btn-primary text-xs" onClick={openCreateProj}><Plus className="h-4 w-4" /> ایجاد اولین پروژه</button> : undefined}
+              title={showArchived ? 'پروژه بایگانی‌شده‌ای وجود ندارد' : 'پروژه‌ای ثبت نشده است'}
+              action={caps.can_create && !showArchived ? <button className="btn-primary text-xs" onClick={openCreateProj}><Plus className="h-4 w-4" /> ایجاد پروژه</button> : undefined}
             />
           ) : (
             <div className="overflow-x-auto">
@@ -580,7 +579,6 @@ export default function ProjectsHolesSection({
           {visibleHoles.length === 0 ? (
             <EmptyState
               title="گمانه‌ای یافت نشد"
-              description="گمانه‌های اکتشافی را ثبت کنید و مختصات، عمق برنامه‌ای، دستگاه و پیمانکار هر گمانه را مشخص نمایید."
               action={caps.can_create ? <button className="btn-primary text-xs" onClick={openCreateHole}><Plus className="h-4 w-4" /> ثبت گمانه</button> : undefined}
             />
           ) : (
@@ -649,7 +647,6 @@ export default function ProjectsHolesSection({
           {bootstrap.equipments.length === 0 ? (
             <EmptyState
               title="دستگاه حفاری ثبت نشده است"
-              description="دستگاه‌ها (دکل‌ها) را ثبت کنید تا در گمانه‌ها، گزارش روزانه و تحلیل توقفات قابل انتخاب باشند."
               action={caps.can_create ? <button className="btn-primary text-xs" onClick={openCreateEq}><Plus className="h-4 w-4" /> ثبت دستگاه</button> : undefined}
             />
           ) : (

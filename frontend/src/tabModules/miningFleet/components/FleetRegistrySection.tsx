@@ -301,8 +301,7 @@ export default function FleetRegistrySection({
           {filteredEq.length === 0 ? (
             <EmptyState
               title="تجهیزی در ناوگان ثبت نشده است"
-              description="دامپتراک‌ها، بیل‌های مکانیکی، شاوله‌ها، لودرها و سایر ماشین‌آلات معدنی را ثبت کنید."
-              action={caps.can_create && !showArchived ? <button className="btn-primary text-xs" onClick={openCreateEq}><Plus className="h-4 w-4" /> ثبت اولین تجهیز</button> : undefined}
+              action={caps.can_create && !showArchived ? <button className="btn-primary text-xs" onClick={openCreateEq}><Plus className="h-4 w-4" /> ثبت تجهیز</button> : undefined}
             />
           ) : (
             <div className="overflow-x-auto">
@@ -368,7 +367,7 @@ export default function FleetRegistrySection({
       {sub === 'locations' && (
         <div className="card p-4">
           {bootstrap.locations.length === 0 ? (
-            <EmptyState title="موقعیت عملیاتی تعریف نشده است" description="نقاط بارگیری، نقاط تخلیه، جبهه‌های کاری، دپوها و سنگ‌شکن را تعریف کنید." />
+            <EmptyState title="موقعیت عملیاتی تعریف نشده است" />
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-xs">
@@ -408,7 +407,7 @@ export default function FleetRegistrySection({
       {sub === 'groups' && (
         <div className="card p-4">
           {bootstrap.equipment_groups.length === 0 ? (
-            <EmptyState title="گروه ناوگانی تعریف نشده است" description="تجهیزات را بر اساس جبهه کاری یا ناوگان گروه‌بندی کنید." />
+            <EmptyState title="گروه ناوگانی تعریف نشده است" />
           ) : (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {bootstrap.equipment_groups.map((g) => (

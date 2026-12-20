@@ -54,7 +54,7 @@ export default function ExplorationDrillingTabPage({ tab }: TabModuleProps) {
       const data = await getExplorationBootstrap(tab.id)
       setBootstrap(data)
     } catch (e: any) {
-      setError(e?.message || 'خطا در بارگذاری ماژول مدیریت حفاری اکتشافی')
+      setError(e?.message || 'خطا در بارگذاری اطلاعات')
     } finally {
       setLoading(false)
     }
@@ -84,10 +84,11 @@ export default function ExplorationDrillingTabPage({ tab }: TabModuleProps) {
                   <span className="chip">{bootstrap.tab.factory_name}</span>
                 )}
               </div>
-              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                {tab.description ||
-                  'پایش یکپارچه پروژه‌ها و گمانه‌های اکتشافی، گزارش روزانه حفاری، تحلیل توقفات و تجهیزات، مغزه‌گیری و RQD، مدیریت هزینه‌ها و گزارش‌گیری مدیریتی'}
-              </p>
+              {tab.description && (
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                  {tab.description}
+                </p>
+              )}
             </div>
           </div>
 
@@ -125,7 +126,7 @@ export default function ExplorationDrillingTabPage({ tab }: TabModuleProps) {
       {error && <ErrorBanner message={error} onRetry={loadBootstrap} />}
 
       {loading && !bootstrap ? (
-        <Loading label="در حال آماده‌سازی ماژول مدیریت حفاری اکتشافی..." />
+        <Loading label="در حال بارگذاری..." />
       ) : bootstrap ? (
         <>
           {section === 'dashboard' && (

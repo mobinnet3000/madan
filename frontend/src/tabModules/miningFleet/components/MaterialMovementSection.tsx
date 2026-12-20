@@ -253,7 +253,7 @@ export default function MaterialMovementSection({
 
           <div className="card p-4">
             <h3 className="mb-3 text-sm font-extrabold">رکوردهای جابه‌جایی مواد ({movements.length})</h3>
-            {movements.length === 0 ? <p className="py-4 text-center text-xs text-slate-400">رکورد مستقیمی ثبت نشده است (در صورت نبود، آمار بالا از گزارش‌های عملکرد روزانه محاسبه می‌شود).</p> : (
+            {movements.length === 0 ? <p className="py-4 text-center text-xs text-slate-400">رکوردی ثبت نشده است.</p> : (
               <div className="overflow-x-auto">
                 <table className="w-full text-xs">
                   <thead>

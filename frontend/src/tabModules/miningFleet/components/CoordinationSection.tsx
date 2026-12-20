@@ -86,7 +86,7 @@ export default function CoordinationSection({
                 </table>
               </div>
             ) : (
-              <EmptyState title="تجهیز بارگیری تعریف نشده است" description="بیل‌های مکانیکی، شاوله‌ها و لودرها را در تب «ناوگان و تجهیزات» ثبت کرده و دامپتراک‌ها را به آن‌ها متصل کنید." />
+              <EmptyState title="تجهیز بارگیری تعریف نشده است" />
             )}
           </div>
 

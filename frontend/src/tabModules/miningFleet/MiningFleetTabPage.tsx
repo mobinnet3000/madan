@@ -61,7 +61,7 @@ export default function MiningFleetTabPage({ tab }: TabModuleProps) {
     try {
       setBootstrap(await getFleetBootstrap(tab.id))
     } catch (e: any) {
-      setError(e?.message || 'خطا در بارگذاری ماژول ناوگان و چرخه بارگیری و حمل')
+      setError(e?.message || 'خطا در بارگذاری اطلاعات')
     } finally {
       setLoading(false)
     }
@@ -88,10 +88,11 @@ export default function MiningFleetTabPage({ tab }: TabModuleProps) {
                 <h1 className="text-lg font-black text-[#0f1821] dark:text-white">{tab.name}</h1>
                 {bootstrap?.tab.factory_name && <span className="chip">{bootstrap.tab.factory_name}</span>}
               </div>
-              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                {tab.description ||
-                  'پایش یکپارچه ناوگان معدنی، عملکرد روزانه، تحلیل ۶ مرحله‌ای چرخه بارگیری و حمل، هماهنگی تجهیزات، توقفات، جابه‌جایی مواد و هزینه‌های استخراج'}
-              </p>
+              {tab.description && (
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                  {tab.description}
+                </p>
+              )}
             </div>
           </div>
 
@@ -120,7 +121,7 @@ export default function MiningFleetTabPage({ tab }: TabModuleProps) {
       {error && <ErrorBanner message={error} onRetry={loadBootstrap} />}
 
       {loading && !bootstrap ? (
-        <Loading label="در حال آماده‌سازی ماژول ناوگان معدنی و چرخه حمل..." />
+        <Loading label="در حال بارگذاری..." />
       ) : bootstrap ? (
         <>
           {section === 'dashboard' && <FleetDashboardSection tabId={tab.id} bootstrap={bootstrap} filters={filters} onFiltersChange={setFilters} />}

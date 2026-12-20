@@ -249,7 +249,7 @@ export default function FleetCostSection({
           <div className="sm:col-span-2">
             <label className="flex items-center gap-2 text-xs font-bold">
               <input type="checkbox" checked={form.already_in_asset_management} onChange={(e) => setForm({ ...form, already_in_asset_management: e.target.checked })} />
-              این هزینه قبلاً در ماژول «مدیریت دارایی‌ها / خروجی انبار» ثبت شده است (جهت جلوگیری از شمارش مضاعف)
+              ثبت‌شده در مدیریت دارایی‌ها / خروجی انبار
             </label>
           </div>
           <div className="sm:col-span-2"><label className="label">شرح</label><textarea className="input min-h-[54px]" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></div>

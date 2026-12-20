@@ -351,8 +351,8 @@ export default function DailyOperationsSection({
           title="گزارش روزانه حفاری ثبت نشده است"
           description={
             bootstrap.drill_holes.length === 0 || bootstrap.equipments.length === 0
-              ? 'ابتدا در تب «پروژه‌ها و گمانه‌ها» حداقل یک پروژه، یک گمانه و یک دستگاه حفاری ثبت کنید.'
-              : 'گزارش عملیات روزانه هر دستگاه و گمانه را با محاسبه خودکار متراژ، نرخ حفاری، بهره‌وری و درصد مغزه‌گیری ثبت کنید.'
+              ? 'پروژه، گمانه یا دستگاه حفاری تعریف نشده است.'
+              : undefined
           }
         />
       ) : (
@@ -364,8 +364,8 @@ export default function DailyOperationsSection({
                   <th className="px-2.5 py-2.5">تاریخ / شیفت</th>
                   <th className="px-2.5 py-2.5">گمانه / دستگاه</th>
                   <th className="px-2.5 py-2.5">اپراتور</th>
-                  <th className="px-2.5 py-2.5">بازه عمقی (دستی)</th>
-                  <th className="px-2.5 py-2.5">متراژ (خودکار)</th>
+                  <th className="px-2.5 py-2.5">بازه عمقی</th>
+                  <th className="px-2.5 py-2.5">متراژ</th>
                   <th className="px-2.5 py-2.5">نرخ حفاری</th>
                   <th className="px-2.5 py-2.5">بهره‌وری</th>
                   <th className="px-2.5 py-2.5">توقف (ساعت)</th>
@@ -638,11 +638,9 @@ export default function DailyOperationsSection({
             </div>
           </div>
 
-          {/* پنل مقادیر محاسبه‌شده خودکار */}
           <div className="surface-warm p-4 space-y-2.5">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-extrabold text-[#0f1821] dark:text-slate-100">پیش‌نمایش شاخص‌های محاسبه‌شده خودکار</span>
-              <DataOriginTag kind="calculated" />
+              <span className="text-xs font-extrabold text-[#0f1821] dark:text-slate-100">شاخص‌های محاسبه‌شده</span>
             </div>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               <div>

@@ -205,7 +205,7 @@ export default function DashboardSection({
                   </ResponsiveContainer>
                 </div>
               ) : (
-                <EmptyState title="داده روندی در این بازه وجود ندارد" description="با ثبت گزارش‌های روزانه حفاری، نمودار روند تاریخی به‌صورت خودکار رسم می‌شود." />
+                <EmptyState title="داده‌ای در این بازه ثبت نشده است" />
               )}
             </div>
 

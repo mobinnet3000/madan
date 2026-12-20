@@ -528,7 +528,7 @@ export default function DowntimeTabSettings({
           <div className="flex flex-wrap items-center gap-2">
             <input
               className="input !h-9 max-w-sm flex-1 text-xs"
-              placeholder="عنوان علت خرابی جدید (مثلا: خرابی گیربکس، قطع برق)..."
+              placeholder="عنوان علت خرابی جدید"
               value={newTitle}
               onChange={(e) => setNewTitle(e.target.value)}
               onKeyDown={(e) => {

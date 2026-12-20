@@ -1218,8 +1218,7 @@ export default function SimpleTabPage({ tab: selectedTab }: TabModuleProps) {
               ) : !reportId ? (
                 <EmptyState
                   icon={<BarChart3 className="h-10 w-10 text-brand-500" />}
-                  title="گزارشی برای این تب تعریف نشده است"
-                  description="برای این تب هنوز گزارشی با ویجت تعریف نشده است. از بخش «طراحی گزارش و ویجت‌ها» می‌توانید ویجت‌های تحلیلی را اضافه کنید."
+                  title="گزارشی ثبت نشده است"
                   action={
                     canDesignWidgets ? (
                       <button
@@ -1227,7 +1226,7 @@ export default function SimpleTabPage({ tab: selectedTab }: TabModuleProps) {
                         onClick={() => setTab('widgets')}
                       >
                         <Plus className="h-4 w-4" />
-                        <span>طراحی و ساخت ویجت‌های تب</span>
+                        <span>طراحی گزارش</span>
                       </button>
                     ) : undefined
                   }

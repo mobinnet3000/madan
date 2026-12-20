@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { ArrowLeft, Calendar, Layers, Lock, Plus, Settings2, Sparkles } from 'lucide-react'
+import { ArrowLeft, Calendar, Layers, Lock, Plus, Settings2 } from 'lucide-react'
 import { useFactory } from '../store/FactoryContext'
 import { useAuth } from '../store/AuthContext'
 import { getVisibleNavigation } from '../components/layout/navConfig'
@@ -68,11 +68,8 @@ export default function ParentTabHub() {
   if (!parentTab) {
     return (
       <div className="card-glass mx-auto max-w-xl p-8 text-center">
-        <Sparkles className="mx-auto mb-3 h-8 w-8 text-[#efa73f]" />
-        <h2 className="text-lg font-black text-[#0f1821] dark:text-white">تب مادر یافت نشد</h2>
-        <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
-          می‌توانید از منوی بالا بخش دیگری را انتخاب کنید یا به داشبورد برگردید.
-        </p>
+        <Layers className="mx-auto mb-3 h-8 w-8 text-[#efa73f]" />
+        <h2 className="text-lg font-black text-[#0f1821] dark:text-white">بخش مورد نظر یافت نشد</h2>
         <div className="mt-5 flex justify-center gap-2">
           <Link to="/" className="btn-primary">
             بازگشت به داشبورد
@@ -133,17 +130,12 @@ export default function ParentTabHub() {
         <div className="card-glass mx-auto max-w-xl p-8 text-center">
           <Layers className="mx-auto mb-3 h-10 w-10 text-[#efa73f]" />
           <h3 className="text-base font-black text-[#0f1821] dark:text-white">
-            هنوز تبی زیرمجموعه «{parentTab.name}» قرار نگرفته است
+            موردی در «{parentTab.name}» ثبت نشده است
           </h3>
-          <p className="mt-2 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-            {canManageTabs
-              ? 'از بخش تنظیمات ← تب‌های کارخانه می‌توانید تب‌های فعلی را به این بخش منتقل کنید یا تب جدیدی بسازید.'
-              : 'هنوز خدمتی در این بخش برای حساب کاربری شما فعال نشده است.'}
-          </p>
           {canManageTabs && (
             <div className="mt-5 flex justify-center">
               <Link to="/settings" className="btn-primary text-xs">
-                <Settings2 className="h-4 w-4" /> مدیریت و انتقال تب‌ها
+                <Settings2 className="h-4 w-4" /> مدیریت تب‌ها
               </Link>
             </div>
           )}
@@ -156,6 +148,7 @@ export default function ParentTabHub() {
             const isDowntime = tab.tab_type === 'downtime'
             const isExplorationDrilling = tab.tab_type === 'exploration_drilling'
             const isFleetHaulage = tab.tab_type === 'fleet_haulage'
+            const isBlastOpt = tab.tab_type === 'blast_optimization'
             return (
               <Link
                 key={tab.id}
@@ -189,7 +182,7 @@ export default function ParentTabHub() {
                   <div className="flex items-center justify-between gap-2">
                     <div>
                       <div className="text-[11px] font-bold text-[#935a1a] dark:text-[#efa73f]">
-                        پیش‌نمایش وضعیت خدمت
+                        وضعیت
                       </div>
                       <div className="mt-1 text-2xl font-black text-[#c92127] dark:text-rose-400">
                         {loadingStats ? '...' : formatNumber(st?.count ?? 0)}
@@ -200,7 +193,9 @@ export default function ParentTabHub() {
                               ? 'گزارش / گمانه'
                               : isFleetHaulage
                                 ? 'گزارش / تجهیز'
-                                : 'رکورد ثبت‌شده'}
+                                : isBlastOpt
+                                  ? 'تحلیل خردایش'
+                                  : 'رکورد ثبت‌شده'}
                         </span>
                       </div>
                     </div>
@@ -209,16 +204,18 @@ export default function ParentTabHub() {
                   <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#e4ddd2]/70 pt-3 text-[11px] font-semibold text-slate-600 dark:border-slate-700 dark:text-slate-300">
                     <span className="flex items-center gap-1">
                       <Calendar className="h-3.5 w-3.5 text-[#c92127]" />
-                      {st?.lastDate ? `آخرین ثبت: ${formatDate(st.lastDate)}` : 'هنوز رکوردی ثبت نشده'}
+                      {st?.lastDate ? `آخرین ثبت: ${formatDate(st.lastDate)}` : 'بدون ثبت'}
                     </span>
                     <span>
                       {isDowntime
-                        ? 'ثبت توقف، راندمان و گزارش‌ساز'
+                        ? 'ثبت توقف و گزارش‌گیری'
                         : isExplorationDrilling
-                          ? 'پروژه‌ها، گمانه‌ها، CR/RQD، توقفات و هزینه‌ها'
+                          ? 'پروژه‌ها، گمانه‌ها و هزینه‌ها'
                           : isFleetHaulage
-                            ? 'ناوگان، چرخه ۶ مرحله‌ای حمل، جابه‌جایی مواد و هزینه‌ها'
-                            : `${tab.inputs?.length ?? 0} ورودی · ${tab.outputs?.length ?? 0} خروجی`}
+                            ? 'ناوگان، چرخه حمل و هزینه‌ها'
+                            : isBlastOpt
+                              ? 'تحلیل خردایش و سنگ‌شکن'
+                              : `${tab.inputs?.length ?? 0} ورودی · ${tab.outputs?.length ?? 0} خروجی`}
                     </span>
                   </div>
                 </div>

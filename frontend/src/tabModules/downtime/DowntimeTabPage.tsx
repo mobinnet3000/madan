@@ -132,7 +132,6 @@ function LogForm({ form, setForm, editing, allowedLines, allowedReasons }: { for
               <div>
                 <label className="label">ساعت توقف</label>
                 <input type="text" inputMode="numeric" placeholder="0:00" dir="ltr" className="input text-center tracking-widest" value={row.downtime_hours} onChange={(e) => setRow(idx, 'downtime_hours', e.target.value)} />
-                <span className="mt-1 block text-[11px] text-ink-400">فرمت HH:MM — مثال 1:30</span>
               </div>
               <div className="sm:col-span-3"><label className="label">توضیحات خرابی</label><textarea className="input min-h-[56px]" value={row.failure_description} onChange={(e) => setRow(idx, 'failure_description', e.target.value)} /></div>
               <div className="sm:col-span-3"><label className="label">شرح اقدامات / تعمیرات</label><textarea className="input min-h-[56px]" value={row.repair_description} onChange={(e) => setRow(idx, 'repair_description', e.target.value)} /></div>

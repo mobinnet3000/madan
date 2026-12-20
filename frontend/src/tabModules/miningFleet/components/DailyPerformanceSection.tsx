@@ -263,7 +263,7 @@ export default function DailyPerformanceSection({
       {loading ? (
         <TableSkeleton rows={6} columns={9} />
       ) : reports.length === 0 ? (
-        <EmptyState title="گزارش عملکردی ثبت نشده است" description="برای هر تجهیز ناوگان گزارش روزانه و شیفتی شامل ساعات کارکرد، توقف، تناژ، سیکل و مصرف سوخت ثبت کنید." />
+        <EmptyState title="گزارش عملکردی ثبت نشده است" />
       ) : (
         <div className="card overflow-hidden">
           <div className="overflow-x-auto">

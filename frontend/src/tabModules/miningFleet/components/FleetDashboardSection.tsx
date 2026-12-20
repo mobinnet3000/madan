@@ -133,7 +133,7 @@ export default function FleetDashboardSection({
                   </ResponsiveContainer>
                 </div>
               ) : (
-                <EmptyState title="داده‌ای در بازه انتخابی ثبت نشده است" description="با ثبت گزارش‌های روزانه تجهیزات و چرخه‌های حمل، نمودارها به‌صورت خودکار رسم می‌شوند." />
+                <EmptyState title="داده‌ای در بازه انتخابی ثبت نشده است" />
               )}
             </div>
 
@@ -153,7 +153,7 @@ export default function FleetDashboardSection({
                   </ResponsiveContainer>
                 </div>
               ) : (
-                <EmptyState title="چرخه حملی ثبت نشده است" description="در تب «تحلیل چرخه حمل»، چرخه‌های ۶ مرحله‌ای را ثبت کنید." />
+                <EmptyState title="چرخه حملی ثبت نشده است" />
               )}
             </div>
           </div>

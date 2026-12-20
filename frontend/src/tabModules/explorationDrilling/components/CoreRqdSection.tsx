@@ -300,16 +300,6 @@ export default function CoreRqdSection({
         showDateRange={false}
       />
 
-      {/* یادداشت شفاف مهندسی درباره پردازش تصویر خودکار RQD */}
-      <div className="flex items-start gap-3 rounded-2xl border border-sky-200 bg-sky-50/80 p-3.5 text-xs text-sky-900 dark:border-sky-900/60 dark:bg-sky-950/40 dark:text-sky-200">
-        <Info className="mt-0.5 h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" />
-        <div>
-          <span className="font-extrabold">یادداشت فنی پردازش تصویر مغزه و RQD: </span>
-          الگوریتم بینایی ماشین (CV) تشخیص خودکار شکستگی‌های طبیعی از شکستگی‌های ناشی از حفاری در این نسخه نصب نیست؛ بنابراین هیچ عدد RQD خودکار/جعلی از روی عکس ساده تولید نمی‌شود.
-          آپلود و آرشیو تصاویر جعبه‌مغزه، ثبت کالیبراسیون مقیاس، ارزیابی کیفیت تصویر، ثبت دقیق CR و اندازه‌گیری قطعه‌به‌قطعه RQD (قطعات ۱۰ سانتی‌متر و بزرگ‌تر) و بازبینی/اصلاح مهندسی به‌طور کامل فعال است.
-        </div>
-      </div>
-
       {sum && (
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
           <KpiCard label="میانگین وزنی CR" value={sum.avg_cr_pct !== null ? `${fmtNum(sum.avg_cr_pct)}٪` : '—'} tone="emerald" />
@@ -384,7 +374,7 @@ export default function CoreRqdSection({
       {sub === 'cr' && (
         <div className="card p-4">
           {crList.length === 0 ? (
-            <EmptyState title="رکورد مغزه‌گیری (CR) ثبت نشده است" description="برای هر بازه عمقی گمانه، طول حفاری‌شده و طول مغزه بازیابی‌شده را ثبت کنید." />
+            <EmptyState title="رکورد مغزه‌گیری ثبت نشده است" />
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-xs">
@@ -450,7 +440,7 @@ export default function CoreRqdSection({
       {sub === 'rqd' && (
         <div className="card p-4">
           {rqdList.length === 0 ? (
-            <EmptyState title="اندازه‌گیری RQD ثبت نشده است" description="طول قطعات سالم (۱۰ سانتی‌متر و بیشتر) را ثبت کنید تا RQD و کلاس کیفی سنگ محاسبه شود." />
+            <EmptyState title="اندازه‌گیری RQD ثبت نشده است" />
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-xs">
@@ -513,7 +503,7 @@ export default function CoreRqdSection({
       {sub === 'images' && (
         <div>
           {images.length === 0 ? (
-            <EmptyState title="تصویر مغزه‌ای بارگذاری نشده است" description="تصاویر جعبه‌مغزه را همراه با گمانه، بازه عمقی و اطلاعات کالیبراسیون مقیاس بارگذاری کنید." />
+            <EmptyState title="تصویر مغزه‌ای بارگذاری نشده است" />
           ) : (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {images.map((im) => (
@@ -666,8 +656,8 @@ export default function CoreRqdSection({
             <div><label className="label">طول کل ران (متر) *</label><input type="number" step="0.01" min="0.01" className="input" dir="ltr" value={rqdForm.total_run_length} onChange={(e) => setRqdForm({ ...rqdForm, total_run_length: e.target.value })} /></div>
             <div><label className="label">یا جمع مستقیم قطعات ≥۱۰cm (متر)</label><input type="number" step="0.001" min="0" className="input" dir="ltr" value={rqdForm.qualifying_pieces_sum_m} onChange={(e) => setRqdForm({ ...rqdForm, qualifying_pieces_sum_m: e.target.value })} placeholder="در صورت خالی بودن لیست قطعات" /></div>
             <div className="sm:col-span-2">
-              <label className="label">طول قطعات مغزه به سانتی‌متر (جداشده با کاما — قطعات زیر ۱۰cm خودکار حذف می‌شوند)</label>
-              <input className="input font-mono" dir="ltr" value={rqdForm.pieces_csv} onChange={(e) => setRqdForm({ ...rqdForm, pieces_csv: e.target.value })} placeholder="18, 25, 12, 7, 34" />
+              <label className="label">طول قطعات مغزه (سانتی‌متر، جداشده با کاما)</label>
+              <input className="input font-mono" dir="ltr" value={rqdForm.pieces_csv} onChange={(e) => setRqdForm({ ...rqdForm, pieces_csv: e.target.value })} placeholder="18, 25, 12, 34" />
             </div>
             <div><label className="label">تعداد شکستگی طبیعی</label><input type="number" min="0" className="input" dir="ltr" value={rqdForm.natural_fracture_count} onChange={(e) => setRqdForm({ ...rqdForm, natural_fracture_count: e.target.value })} /></div>
             <div><label className="label">تعداد شکستگی ناشی از حفاری</label><input type="number" min="0" className="input" dir="ltr" value={rqdForm.drilling_induced_fracture_count} onChange={(e) => setRqdForm({ ...rqdForm, drilling_induced_fracture_count: e.target.value })} /></div>
