@@ -1,12 +1,12 @@
 # استقرار یکپارچه روی `mback.ba3tani.ir` (cPanel + Python App)
 
-تمام بخش‌های پروژه (فرانت‌اند React، بک‌اند Django، پنل ادمین، API، استاتیک و مدیا) از برنچ **`feat/modular-tab-types`** روی یک دامنه واحد (**`https://mback.ba3tani.ir`**) آماده شده است.
+تمام بخش‌های پروژه (فرانت‌اند React، بک‌اند Django، پنل ادمین، API، استاتیک و مدیا) از برنچ **`main`** روی یک دامنه واحد (**`https://mback.ba3tani.ir`**) آماده شده است.
 
 ## چیزهایی که از قبل آماده شده (نیازی به انجامش نیست)
 - `backend/.env.production` روی `mback.ba3tani.ir` تنظیم شده است (`ALLOWED_HOSTS`, `CORS`, `CSRF`, `DEBUG=False`, `SECRET_KEY` امن).
-- `frontend/dist/` از آخرین کد برنچ `feat/modular-tab-types` با `VITE_API_BASE_URL=/api` بیلد شده (نیازی به Node.js روی سرور نیست).
+- `frontend/dist/` از آخرین کد برنچ `main` با `VITE_API_BASE_URL=/api` بیلد شده (نیازی به Node.js روی سرور نیست).
 - `backend/staticfiles/` با WhiteNoise جمع‌آوری و فشرده‌سازی شده است.
-- `backend/db.sqlite3` با تمام مایگریشن‌های ماژول‌های جدید (تب‌های ماژولار، حفاری اکتشافی و ناوگان باربری) به‌روز است.
+- `backend/db.sqlite3` نسخه به‌روزشده دیتابیس پروداکشن با تمام مایگریشن‌های ماژول‌های جدید (تب‌های ماژولار، حفاری اکتشافی، ناوگان باربری، بهینه‌سازی انفجار و حذف/سوابق گروهی تب ساده) است.
 - `backend/requirements.txt` تمیز و سازگار با سی‌پنل شده (بدون پکیج‌های سنگین/اضافه).
 - هر دو فایل `passenger_wsgi.py` و `backend/passenger_wsgi.py` به‌صورت خودکار `DJANGO_ENV=production` را فعال می‌کنند.
 - فایل آماده آپلود: **`madan-deploy.zip`** در ریشه پروژه ساخته شده است.

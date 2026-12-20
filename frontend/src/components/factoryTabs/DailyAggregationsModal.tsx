@@ -9,7 +9,6 @@ import {
   ArrowDown,
   Clock,
   EyeOff,
-  Info,
   Sparkles,
 } from 'lucide-react'
 import Modal from '../ui/Modal'
@@ -184,21 +183,6 @@ export default function DailyAggregationsModal({
       size="lg"
     >
       <div className="space-y-4 text-xs">
-        {/* توضیحات راهنما */}
-        <div className="rounded-2xl border border-sky-100 bg-sky-50/70 p-3.5 text-sky-900 dark:border-sky-900/60 dark:bg-sky-950/40 dark:text-sky-200">
-          <div className="flex items-start gap-2.5">
-            <Info className="h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400 mt-0.5" />
-            <div className="space-y-1">
-              <p className="font-semibold leading-relaxed">
-                هنگامی که در یک روز چند رکورد ثبت می‌شود، مقادیر فیلدهای خروجی در سطر خلاصه روز به صورت خودکار تجمیع می‌شوند.
-              </p>
-              <p className="text-[11px] text-sky-800/80 dark:text-sky-300/80 leading-relaxed">
-                برای هر فیلد می‌توانید حالت دلخواه مانند <strong>جمع (مجموع)</strong>، <strong>میانگین</strong>، <strong>بیشینه (حداکثر)</strong>، <strong>کمینه (حداقل)</strong> یا <strong>آخرین مقدار</strong> را انتخاب کنید. همچنین با کلیک مستقیم روی هر برچسب در جدول نیز می‌توانید حالت آن را سریعاً تغییر دهید.
-              </p>
-            </div>
-          </div>
-        </div>
-
         {/* خلاصه وضعیت کنونی */}
         <div className="flex flex-wrap items-center gap-2 rounded-xl bg-slate-50 p-2.5 dark:bg-slate-800/50">
           <span className="font-bold text-ink-600 dark:text-slate-300">وضعیت کنونی:</span>

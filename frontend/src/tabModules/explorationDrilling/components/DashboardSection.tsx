@@ -160,7 +160,6 @@ export default function DashboardSection({
             <KpiCard
               label="میانگین هزینه هر متر حفاری"
               value={k.avg_cost_per_meter !== null ? fmtMoney(k.avg_cost_per_meter, currency) : '—'}
-              sub="مجموع هزینه واقعی تقسیم بر متراژ حفاری‌شده"
               tone="default"
               icon={<Coins className="h-5 w-5" />}
             />
@@ -232,7 +231,7 @@ export default function DashboardSection({
                   </ResponsiveContainer>
                 </div>
               ) : (
-                <EmptyState title="پروژه‌ای ثبت نشده است" description="ابتدا در تب «پروژه‌ها و گمانه‌ها» پروژه اکتشافی تعریف کنید." />
+                <EmptyState title="پروژه‌ای ثبت نشده است" />
               )}
             </div>
           </div>

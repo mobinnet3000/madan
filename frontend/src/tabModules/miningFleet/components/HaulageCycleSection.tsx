@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, Info, Plus, Save, Timer, Trash2 } from 'lucide-react'
+import { AlertTriangle, Plus, Save, Timer, Trash2 } from 'lucide-react'
 import {
   Bar,
   BarChart,
@@ -149,29 +149,25 @@ export default function HaulageCycleSection({
     <div className="space-y-5">
       <FleetFilterBar bootstrap={bootstrap} filters={filters} onChange={onFiltersChange} showGranularity={false} />
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2 rounded-xl border border-sky-200 bg-sky-50/80 px-3 py-2 text-[11px] text-sky-900 dark:border-sky-900/60 dark:bg-sky-950/30 dark:text-sky-200">
-          <Info className="h-4 w-4 shrink-0 text-sky-600" />
-          <span>تمامی رکوردهای دستی با برچسب <b>«ثبت دستی (Manual)»</b> از داده‌های آینده GPS / FMS / باسکول تفکیک می‌شوند.</span>
-        </div>
-        {caps.can_create && (
+      {caps.can_create && (
+        <div className="flex justify-end">
           <button type="button" className="btn-primary text-xs" onClick={openModal} disabled={trucks.length === 0}>
-            <Plus className="h-4 w-4" /> ثبت سیکل حمل ۶ مرحله‌ای
+            <Plus className="h-4 w-4" /> ثبت سیکل حمل
           </button>
-        )}
-      </div>
+        </div>
+      )}
 
       {error && <ErrorBanner message={error} onRetry={load} />}
       {loading && !analytics ? (
-        <Loading label="در حال تحلیل مراحل ۶گانه چرخه بارگیری و حمل..." />
+        <Loading label="در حال بارگذاری..." />
       ) : s ? (
         <>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
             <KpiCard label="میانگین کل چرخه" value={s.avg_cycle_min != null ? fmtNum(s.avg_cycle_min) : '—'} unit="دقیقه" sub={`سیکل معتبر: ${fmtNum(s.valid_cycles, 0)}`} tone="sky" icon={<Timer className="h-5 w-5" />} />
-            <KpiCard label="میانگین بار (Payload)" value={s.avg_payload_ton != null ? fmtNum(s.avg_payload_ton) : '—'} unit="تن" tone="emerald" />
+            <KpiCard label="میانگین بار" value={s.avg_payload_ton != null ? fmtNum(s.avg_payload_ton) : '—'} unit="تن" tone="emerald" />
             <KpiCard label="کل تناژ سیکل‌ها" value={fmtNum(s.total_tonnage)} unit="تن" tone="amber" />
             <KpiCard label="بهره‌وری حمل" value={s.hauling_productivity_tph != null ? fmtNum(s.hauling_productivity_tph) : '—'} unit="تن/ساعت" tone="violet" />
-            <KpiCard label="منبع داده (دستی / تله‌متری)" value={`${fmtNum(s.manual_cycles_count, 0)} / ${fmtNum(s.telemetry_cycles_count, 0)}`} sub="بدون شبیه‌سازی GPS" />
+            <KpiCard label="منبع داده (دستی / تله‌متری)" value={`${fmtNum(s.manual_cycles_count, 0)} / ${fmtNum(s.telemetry_cycles_count, 0)}`} />
           </div>
 
           {analytics.bottlenecks?.length > 0 && (

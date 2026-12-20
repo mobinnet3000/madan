@@ -1207,11 +1207,8 @@ export default function ReportBuilderPanel({
               <div className="rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50/50 p-6 text-center dark:border-slate-700 dark:bg-slate-800/30">
                 <LayoutDashboard className="mx-auto h-10 w-10 text-slate-400 mb-2" />
                 <h4 className="font-bold text-sm text-ink-700 dark:text-slate-200">
-                  {report ? 'هنوز ویجتی برای این گزارش تعریف نشده است.' : 'هنوز گزارشی با ویجت برای این تب تعریف نشده است.'}
+                  {report ? 'ویجتی برای این گزارش تعریف نشده است.' : 'گزارشی برای این تب تعریف نشده است.'}
                 </h4>
-                <p className="mt-1 text-xs text-ink-400 dark:text-slate-400 max-w-md mx-auto">
-                  می‌توانید همین حالا با دکمه‌های زیر ویجت‌های شاخص‌های کلیدی (KPI)، جدول آماری یا نمودارهای تحلیلی اضافه کنید.
-                </p>
                 {canManage && (
                   <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
                     <button

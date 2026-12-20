@@ -16,6 +16,9 @@ const ExplorationDrillingTabPage = lazy(
 const MiningFleetTabPage = lazy(
   () => import('./miningFleet/MiningFleetTabPage'),
 )
+const BlastOptimizationTabPage = lazy(
+  () => import('./blastOptimization/BlastOptimizationTabPage'),
+)
 
 const registry = new Map<string, TabModuleDefinition>()
 
@@ -64,6 +67,17 @@ registerTabModule({
   description:
     'مدیریت ناوگان معدنی، عملکرد روزانه تجهیزات، تحلیل ۶ مرحله‌ای چرخه حمل، هماهنگی بارگیری-حمل، توقفات، جابه‌جایی مواد و هزینه‌ها',
   Component: MiningFleetTabPage,
+})
+
+registerTabModule({
+  key: 'blast_optimization',
+  label: 'بهینه‌سازی انفجار و آنالیز خردایش (AI)',
+  badgeLabel: 'بهینه‌سازی انفجار',
+  badgeClassName:
+    'bg-amber-50 text-amber-800 ring-1 ring-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:ring-amber-900/60',
+  description:
+    'آنالیز هوشمند تصاویر توده سنگ انفجار، کالیبراسیون شیء مرجع، محاسبه D20/D50/D80/D90/Dmax، ارزیابی خوراک سنگ‌شکن و گزارش مهندسی',
+  Component: BlastOptimizationTabPage,
 })
 
 export function getTabModule(tabType?: string | null): TabModuleDefinition {

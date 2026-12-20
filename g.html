@@ -1,0 +1,1243 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>راهنمای جامع کاربری ماژول‌های حفاری اکتشافی و چرخه بارگیری و حمل | معدنکو</title>
+  <style>
+    @font-face {
+      font-family: 'YekanBakhFaNum';
+      src: url('./frontend/public/fonts/YekanBakhFaNum-VF.ttf') format('truetype-variations'),
+           url('./frontend/public/fonts/YekanBakhFaNum-VF.ttf') format('truetype');
+      font-weight: 100 900;
+      font-style: normal;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: 'VazirmatnFD';
+      src: url('./frontend/public/fonts/Vazirmatn-FD-Regular.ttf') format('truetype');
+      font-weight: 400;
+      font-style: normal;
+    }
+    @font-face {
+      font-family: 'VazirmatnFD';
+      src: url('./frontend/public/fonts/Vazirmatn-FD-Bold.ttf') format('truetype');
+      font-weight: 700;
+      font-style: normal;
+    }
+
+    :root {
+      --bg: #f5f2eb;
+      --surface: #fdf6ec;
+      --surface-soft: #fae8ce;
+      --surface-white: #ffffff;
+      --border: #e4ddd2;
+      --ink: #0f1821;
+      --muted: #556171;
+      --amber: #efa73f;
+      --amber-dark: #c97f18;
+      --crimson: #c92127;
+      --emerald: #059669;
+      --emerald-bg: #ecfdf5;
+      --sky: #0284c7;
+      --sky-bg: #f0f9ff;
+      --violet: #7c3aed;
+      --violet-bg: #f5f3ff;
+      --rose: #e11d48;
+      --rose-bg: #fff1f2;
+      --orange: #ea580c;
+      --orange-bg: #fff7ed;
+      --shadow: 0 4px 18px rgba(15, 24, 33, 0.06);
+    }
+
+    html.dark {
+      --bg: #0b1219;
+      --surface: #111b26;
+      --surface-soft: #1a2636;
+      --surface-white: #152130;
+      --border: #243346;
+      --ink: #f1f5f9;
+      --muted: #94a3b8;
+      --emerald-bg: rgba(5, 150, 105, 0.14);
+      --sky-bg: rgba(2, 132, 199, 0.14);
+      --violet-bg: rgba(124, 58, 237, 0.15);
+      --rose-bg: rgba(225, 29, 72, 0.14);
+      --orange-bg: rgba(234, 88, 12, 0.14);
+      --shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'YekanBakhFaNum', 'VazirmatnFD', Tahoma, system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.85;
+      transition: background 0.25s ease, color 0.25s ease;
+    }
+
+    /* ── Header Banner ── */
+    .hero {
+      background: linear-gradient(135deg, #0f1821 0%, #1c2d40 55%, #2a1e16 100%);
+      color: #fff;
+      border-bottom: 5px solid var(--amber);
+      position: relative;
+      overflow: hidden;
+    }
+    .hero::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background:
+        radial-gradient(circle at 18% 25%, rgba(239, 167, 63, 0.22), transparent 45%),
+        radial-gradient(circle at 82% 75%, rgba(201, 33, 39, 0.2), transparent 45%);
+      pointer-events: none;
+    }
+    .hero-inner {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 36px 24px 32px;
+      position: relative;
+      z-index: 1;
+    }
+    .brand-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      margin-bottom: 18px;
+    }
+    .brand-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      background: rgba(255,255,255,0.1);
+      border: 1px solid rgba(239,167,63,0.4);
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 800;
+      color: #fde68a;
+    }
+    .brand-dot {
+      width: 9px; height: 9px; border-radius: 50%; background: var(--amber);
+      box-shadow: 0 0 10px var(--amber);
+    }
+    .hero-actions {
+      display: flex; gap: 8px; flex-wrap: wrap;
+    }
+    .btn {
+      border: 1px solid rgba(255,255,255,0.22);
+      background: rgba(255,255,255,0.1);
+      color: #fff;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 800;
+      padding: 8px 14px;
+      border-radius: 12px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.2s;
+    }
+    .btn:hover { background: rgba(255,255,255,0.18); transform: translateY(-1px); }
+    .btn-amber {
+      background: var(--amber);
+      border-color: var(--amber);
+      color: #0f1821;
+    }
+    .btn-amber:hover { background: #f5b452; }
+
+    .hero h1 {
+      margin: 0 0 10px;
+      font-size: clamp(22px, 3vw, 34px);
+      font-weight: 900;
+      letter-spacing: -0.02em;
+    }
+    .hero p {
+      margin: 0;
+      max-width: 780px;
+      color: #cbd5e1;
+      font-size: 14px;
+    }
+    .hero-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-top: 20px;
+    }
+    .meta-chip {
+      background: rgba(15, 24, 33, 0.55);
+      border: 1px solid rgba(255,255,255,0.14);
+      padding: 6px 12px;
+      border-radius: 10px;
+      font-size: 12px;
+      color: #e2e8f0;
+    }
+    .meta-chip b { color: var(--amber); }
+
+    /* ── Sticky Filter Bar ── */
+    .nav-strip {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: linear-gradient(90deg, #f59e0b 0%, #efa73f 50%, #f59e0b 100%);
+      box-shadow: 0 6px 16px rgba(15, 24, 33, 0.18);
+    }
+    .nav-strip-inner {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 10px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .tab-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .nav-tab {
+      border: none;
+      background: rgba(15, 24, 33, 0.1);
+      color: #0f1821;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 900;
+      padding: 8px 16px;
+      border-radius: 12px;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .nav-tab:hover { background: rgba(15, 24, 33, 0.18); }
+    .nav-tab.active {
+      background: #0f1821;
+      color: #efa73f;
+      box-shadow: 0 4px 12px rgba(15, 24, 33, 0.25);
+    }
+    .quick-jumps {
+      display: flex; gap: 10px; font-size: 12px; font-weight: 800;
+    }
+    .quick-jumps a {
+      color: #0f1821; text-decoration: none; opacity: 0.85;
+    }
+    .quick-jumps a:hover { opacity: 1; text-decoration: underline; }
+
+    /* ── Main Container ── */
+    .container {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 28px 24px 64px;
+    }
+    .module-section { margin-bottom: 44px; }
+    .hidden { display: none !important; }
+
+    /* ── Module Header Banner ── */
+    .module-banner {
+      border-radius: 22px;
+      padding: 24px 26px;
+      margin-bottom: 22px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      box-shadow: var(--shadow);
+      border: 1px solid var(--border);
+    }
+    .module-banner.drilling {
+      background: linear-gradient(125deg, #064e3b 0%, #047857 60%, #0f766e 100%);
+      color: #fff;
+      border-color: rgba(16, 185, 129, 0.35);
+    }
+    .module-banner.fleet {
+      background: linear-gradient(125deg, #7c2d12 0%, #c2410c 55%, #d97706 100%);
+      color: #fff;
+      border-color: rgba(245, 158, 11, 0.35);
+    }
+    .module-banner.rbac {
+      background: linear-gradient(125deg, #1e293b 0%, #0f1821 100%);
+      color: #fff;
+      border-color: rgba(239, 167, 63, 0.35);
+    }
+    .module-banner h2 {
+      margin: 0 0 6px;
+      font-size: 24px;
+      font-weight: 900;
+    }
+    .module-banner p {
+      margin: 0;
+      font-size: 13.5px;
+      opacity: 0.92;
+      max-width: 720px;
+    }
+    .path-badge {
+      background: rgba(255,255,255,0.16);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(255,255,255,0.28);
+      border-radius: 14px;
+      padding: 10px 16px;
+      font-size: 12.5px;
+      font-weight: 800;
+      white-space: nowrap;
+    }
+
+    /* ── Cards & Grids ── */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 20px 22px;
+      box-shadow: var(--shadow);
+      margin-bottom: 18px;
+    }
+    .card-title {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin: 0 0 14px;
+      font-size: 16px;
+      font-weight: 900;
+      color: var(--ink);
+    }
+    .title-icon {
+      width: 34px; height: 34px;
+      border-radius: 11px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 17px;
+      flex-shrink: 0;
+    }
+    .ic-emerald { background: var(--emerald-bg); color: var(--emerald); }
+    .ic-orange { background: var(--orange-bg); color: var(--orange); }
+    .ic-sky { background: var(--sky-bg); color: var(--sky); }
+    .ic-violet { background: var(--violet-bg); color: var(--violet); }
+    .ic-rose { background: var(--rose-bg); color: var(--rose); }
+    .ic-amber { background: var(--surface-soft); color: var(--amber-dark); }
+
+    /* ── Workflow Steps ── */
+    .steps-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px;
+    }
+    .step-box {
+      background: var(--surface-white);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 16px;
+      position: relative;
+    }
+    .step-num {
+      width: 28px; height: 28px;
+      border-radius: 9px;
+      background: var(--crimson);
+      color: #fff;
+      font-weight: 900;
+      font-size: 13px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 8px;
+    }
+    .step-box.emerald .step-num { background: var(--emerald); }
+    .step-box.orange .step-num { background: var(--orange); }
+    .step-box h4 {
+      margin: 0 0 6px;
+      font-size: 14px;
+      font-weight: 900;
+    }
+    .step-box p {
+      margin: 0;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+
+    /* ── Sub-Tab Detail Grid ── */
+    .subtabs-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 16px;
+    }
+    .subtab-card {
+      background: var(--surface-white);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .subtab-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      border-bottom: 1px dashed var(--border);
+      padding-bottom: 10px;
+    }
+    .subtab-head h4 {
+      margin: 0;
+      font-size: 14.5px;
+      font-weight: 900;
+    }
+    .tag {
+      font-size: 11px;
+      font-weight: 800;
+      padding: 3px 9px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .tag-emerald { background: var(--emerald-bg); color: var(--emerald); }
+    .tag-orange { background: var(--orange-bg); color: var(--orange); }
+    .tag-sky { background: var(--sky-bg); color: var(--sky); }
+    .tag-rose { background: var(--rose-bg); color: var(--rose); }
+    .tag-violet { background: var(--violet-bg); color: var(--violet); }
+
+    .io-block {
+      font-size: 12.5px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+    }
+    .io-block b {
+      display: block;
+      font-size: 11.5px;
+      margin-bottom: 4px;
+      color: var(--ink);
+    }
+    .io-block ul {
+      margin: 0;
+      padding-right: 18px;
+      color: var(--muted);
+    }
+    .io-block li { margin-bottom: 3px; }
+
+    /* ── Formula Cards ── */
+    .formulas-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+      gap: 12px;
+    }
+    .formula-box {
+      background: var(--surface-white);
+      border: 1px solid var(--border);
+      border-right: 4px solid var(--amber);
+      border-radius: 14px;
+      padding: 13px 15px;
+    }
+    .formula-box.sky { border-right-color: var(--sky); }
+    .formula-box.emerald { border-right-color: var(--emerald); }
+    .formula-box.violet { border-right-color: var(--violet); }
+    .formula-box.rose { border-right-color: var(--rose); }
+    .formula-name {
+      font-size: 12.5px;
+      font-weight: 900;
+      margin-bottom: 5px;
+    }
+    .formula-eq {
+      font-family: 'Fira Code', Consolas, monospace;
+      direction: ltr;
+      text-align: left;
+      font-size: 12px;
+      background: var(--surface);
+      padding: 6px 10px;
+      border-radius: 8px;
+      color: var(--ink);
+      font-weight: 700;
+    }
+    .formula-note {
+      margin-top: 6px;
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+
+    /* ── 6-Stage Haulage Cycle Visual Pipeline ── */
+    .cycle-pipeline {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 10px;
+      margin: 14px 0;
+    }
+    .cycle-stage {
+      border-radius: 16px;
+      padding: 14px 12px;
+      color: #fff;
+      text-align: center;
+      position: relative;
+      box-shadow: 0 6px 14px rgba(15,24,33,0.12);
+    }
+    .cycle-stage .s-num {
+      font-size: 11px;
+      font-weight: 800;
+      opacity: 0.88;
+      margin-bottom: 4px;
+    }
+    .cycle-stage .s-name {
+      font-size: 13.5px;
+      font-weight: 900;
+      margin-bottom: 4px;
+    }
+    .cycle-stage .s-desc {
+      font-size: 11px;
+      opacity: 0.9;
+    }
+    .st-1 { background: linear-gradient(135deg, #be123c, #e11d48); }
+    .st-2 { background: linear-gradient(135deg, #b45309, #d97706); }
+    .st-3 { background: linear-gradient(135deg, #0369a1, #0ea5e9); }
+    .st-4 { background: linear-gradient(135deg, #6d28d9, #8b5cf6); }
+    .st-5 { background: linear-gradient(135deg, #047857, #10b981); }
+    .st-6 { background: linear-gradient(135deg, #334155, #64748b); }
+
+    /* ── KPI Pills ── */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 10px;
+    }
+    .kpi-pill {
+      background: var(--surface-white);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 11px 13px;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      font-size: 12.5px;
+      font-weight: 800;
+    }
+    .kpi-dot {
+      width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0;
+    }
+
+    /* ── Callouts ── */
+    .callout {
+      border-radius: 16px;
+      padding: 14px 18px;
+      font-size: 13px;
+      margin-top: 14px;
+      display: flex;
+      gap: 12px;
+      align-items: flex-start;
+    }
+    .callout-info {
+      background: var(--sky-bg);
+      border: 1px solid rgba(2, 132, 199, 0.3);
+    }
+    .callout-warn {
+      background: var(--orange-bg);
+      border: 1px solid rgba(234, 88, 12, 0.3);
+    }
+    .callout-good {
+      background: var(--emerald-bg);
+      border: 1px solid rgba(5, 150, 105, 0.3);
+    }
+    .callout-ico { font-size: 20px; line-height: 1.2; flex-shrink: 0; }
+
+    /* ── Tables ── */
+    .table-wrap { overflow-x: auto; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    th, td {
+      padding: 11px 14px;
+      border-bottom: 1px solid var(--border);
+      text-align: right;
+    }
+    th {
+      background: var(--surface-soft);
+      font-weight: 900;
+      font-size: 12.5px;
+    }
+    tr:last-child td { border-bottom: none; }
+
+    .badge-ok {
+      display: inline-block; padding: 2px 9px; border-radius: 999px;
+      background: var(--emerald-bg); color: var(--emerald); font-weight: 800; font-size: 11.5px;
+    }
+    .badge-no {
+      display: inline-block; padding: 2px 9px; border-radius: 999px;
+      background: var(--rose-bg); color: var(--rose); font-weight: 800; font-size: 11.5px;
+    }
+    .badge-part {
+      display: inline-block; padding: 2px 9px; border-radius: 999px;
+      background: var(--orange-bg); color: var(--orange); font-weight: 800; font-size: 11.5px;
+    }
+
+    .exports-bar {
+      display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px;
+    }
+    .export-chip {
+      padding: 6px 12px;
+      border-radius: 10px;
+      background: var(--surface-white);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      font-weight: 900;
+      color: var(--ink);
+    }
+
+    footer {
+      text-align: center;
+      padding: 22px;
+      font-size: 12px;
+      color: var(--muted);
+      border-top: 1px solid var(--border);
+    }
+
+    @media print {
+      .nav-strip, .hero-actions { display: none !important; }
+      .module-section { display: block !important; page-break-inside: avoid; }
+      .card { break-inside: avoid; box-shadow: none; }
+      body { background: #fff; color: #000; }
+    }
+  </style>
+</head>
+<body>
+  <!-- ── HERO ── -->
+  <header class="hero">
+    <div class="hero-inner">
+      <div class="brand-row">
+        <div class="brand-pill">
+          <span class="brand-dot"></span>
+          سامانه جامع پایش معدن — معدنکو (MADANCO)
+        </div>
+        <div class="hero-actions">
+          <button class="btn" id="themeBtn" onclick="toggleTheme()">🌙 حالت تاریک</button>
+          <button class="btn btn-amber" onclick="window.print()">🖨️ چاپ / ذخیره PDF</button>
+        </div>
+      </div>
+      <h1>دستورالعمل جامع کاربری ماژول‌های جدید معدنکو</h1>
+      <p>
+        راهنمای کامل، مرحله‌به‌مرحله و تصویری برای کار با دو ماژول <strong>«حفاری اکتشافی»</strong> و
+        <strong>«چرخه بارگیری و حمل و مدیریت ناوگان»</strong> — شامل ترتیب راه‌اندازی، نحوه ورود گزارش‌های روزانه،
+        فرمول‌های محاسبه خودکار، کنترل خطاها، گردش‌کار تأیید و گزارش‌گیری مدیریتی.
+      </p>
+      <div class="hero-meta">
+        <div class="meta-chip">ماژول ۱: <b>اکتشاف ← حفاری اکتشافی</b> (۷ زیربخش)</div>
+        <div class="meta-chip">ماژول ۲: <b>استخراج ← چرخه بارگیری و حمل</b> (۹ زیربخش)</div>
+        <div class="meta-chip">خروجی‌ها: <b>PDF · Word · Excel · CSV · HTML · JSON</b></div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ── STICKY NAVIGATION ── -->
+  <nav class="nav-strip">
+    <div class="nav-strip-inner">
+      <div class="tab-group">
+        <button class="nav-tab active" data-filter="all" onclick="filterSection('all', this)">نمایش کامل هر دو ماژول</button>
+        <button class="nav-tab" data-filter="drilling" onclick="filterSection('drilling', this)">۱. حفاری اکتشافی</button>
+        <button class="nav-tab" data-filter="fleet" onclick="filterSection('fleet', this)">۲. چرخه بارگیری و حمل</button>
+        <button class="nav-tab" data-filter="rbac" onclick="filterSection('rbac', this)">۳. دسترسی‌ها و نکات کلیدی</button>
+      </div>
+      <div class="quick-jumps">
+        <a href="#sec-drilling">حفاری اکتشافی</a>
+        <span>•</span>
+        <a href="#sec-fleet">چرخه بارگیری و حمل</a>
+        <span>•</span>
+        <a href="#sec-rbac">سطوح دسترسی</a>
+      </div>
+    </div>
+  </nav>
+
+  <main class="container">
+    <!-- ══════════════════════════════════════════════════════════════ -->
+    <!-- MODULE 1: EXPLORATION DRILLING -->
+    <!-- ══════════════════════════════════════════════════════════════ -->
+    <section id="sec-drilling" class="module-section" data-section="drilling">
+      <div class="module-banner drilling">
+        <div>
+          <h2>۱. ماژول مدیریت حفاری اکتشافی</h2>
+          <p>پایش یکپارچه پروژه‌ها و گمانه‌های اکتشافی، گزارش روزانه عملیات حفاری، تحلیل توقفات دکل‌ها، مغزه‌گیری (CR) و RQD، تصاویر جعبه‌مغزه و مدیریت هزینه‌های اکتشاف.</p>
+        </div>
+        <div class="path-badge">مسیر در سایت: اکتشاف ← حفاری اکتشافی</div>
+      </div>
+
+      <!-- ترتیب شروع کار -->
+      <div class="card">
+        <h3 class="card-title">
+          <span class="title-icon ic-emerald">🧭</span>
+          ترتیب درست شروع کار (از تعریف پایه تا داشبورد مدیریتی)
+        </h3>
+        <div class="steps-grid">
+          <div class="step-box emerald">
+            <div class="step-num">۱</div>
+            <h4>تعریف پروژه اکتشافی</h4>
+            <p>در تب <b>«پروژه‌ها و گمانه‌ها»</b>، پروژه جدید را با کد یکتا (مثل <code>EXP-01</code>)، متراژ برنامه‌ای کل و بودجه برنامه‌ای ثبت کنید.</p>
+          </div>
+          <div class="step-box emerald">
+            <div class="step-num">۲</div>
+            <h4>ثبت دستگاه‌های حفاری</h4>
+            <p>دکل‌ها/دستگاه‌ها را با کد یکتا (مثل <code>RIG-01</code>)، نوع حفاری (الماسه، RC و...)، ظرفیت عمق و پیمانکار مالک ثبت کنید.</p>
+          </div>
+          <div class="step-box emerald">
+            <div class="step-num">۳</div>
+            <h4>ثبت گمانه‌ها (Drill Holes)</h4>
+            <p>هر گمانه را به پروژه متصل کرده و عمق برنامه‌ای، مختصات <code>X, Y, Z</code>، آزیموت، شیب، قطر مغزه، دکل و پیمانکار را وارد کنید.</p>
+          </div>
+          <div class="step-box emerald">
+            <div class="step-num">۴</div>
+            <h4>ثبت گزارش روزانه و تأیید</h4>
+            <p>اپراتور هر شیفت گزارش عمق، ساعات، توقف و مغزه را ثبت می‌کند؛ سرپرست تأیید و قفل می‌کند و کل داشبوردها خودکار به‌روز می‌شوند.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- راهنمای هر زیرتب -->
+      <div class="card">
+        <h3 class="card-title">
+          <span class="title-icon ic-sky">🗂️</span>
+          روش کار با تمام ۷ زیربخش حفاری اکتشافی
+        </h3>
+        <div class="subtabs-grid">
+          <div class="subtab-card">
+            <div class="subtab-head">
+              <h4>۱. پروژه‌ها و گمانه‌ها</h4>
+              <span class="tag tag-emerald">اطلاعات پایه</span>
+            </div>
+            <div class="io-block">
+              <b>چه چیزهایی وارد می‌کنیم؟</b>
+              <ul>
+                <li>پروژه‌ها (ایجاد، ویرایش، بایگانی/خروج از بایگانی)</li>
+                <li>گمانه‌ها با مختصات X/Y/Z، عمق برنامه‌ای، روش حفاری، وضعیت (برنامه‌ای، در حال حفاری، تکمیل، متوقف، لغو)</li>
+                <li>دستگاه‌های حفاری و اتصال به پیمانکاران موجود کارخانه</li>
+              </ul>
+            </div>
+            <div class="io-block">
+              <b>سیستم چه می‌دهد؟</b>
+              <ul>
+                <li>نوار پیشرفت هر پروژه و هر گمانه، متراژ باقی‌مانده و همگام‌سازی خودکار عمق واقعی گمانه از گزارش‌های روزانه.</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="subtab-card">
+            <div class="subtab-head">
+              <h4>۲. عملیات روزانه حفاری</h4>
+              <span class="tag tag-sky">ثبت روزانه</span>
+            </div>
+            <div class="io-block">
+              <b>چه چیزهایی وارد می‌کنیم؟</b>
+              <ul>
+                <li>تاریخ شمسی، شیفت، اپراتور، گمانه و دستگاه</li>
+                <li>عمق شروع و پایان، طول مغزه بازیابی‌شده، ساعات برنامه‌ای، کارکرد واقعی، حفاری مفید، آماده‌سازی و توقف</li>
+                <li>ردیف‌های تفکیکی علل توقف شیفت (مستقیماً در تحلیل توقفات می‌نشیند)</li>
+              </ul>
+            </div>
+            <div class="io-block">
+              <b>کنترل خطا و تأیید (ممیزی):</b>
+              <ul>
+                <li>جلوگیری از عدد منفی، بازگشت عمق، هم‌پوشانی عمقی روی یک گمانه، گزارش تکراری و ساعات ناسازگار.</li>
+                <li>پس از تأیید سرپرست، گزارش <b>قفل</b> می‌شود و ویرایش مجدد فقط با «بازگشایی» و ثبت دلیل در لاگ فعالیت ممکن است.</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="subtab-card">
+            <div class="subtab-head">
+              <h4>۳. توقفات و تجهیزات</h4>
+              <span class="tag tag-rose">تحلیل توقف</span>
+            </div>
+            <div class="io-block">
+              <b>دسته‌بندی‌ها و ورودی‌ها:</b>
+              <ul>
+                <li>۱۰ دسته استاندارد از پیش آماده (مکانیکی، برقی، عملیاتی، جابه‌جایی، زمین‌شناسی، کمبود مواد، پرسنلی، جوی، PM، سایر) + امکان افزودن دسته جدید.</li>
+                <li>تجمیع خودکار توقف‌های گزارش روزانه + امکان ثبت توقف مستقل.</li>
+              </ul>
+            </div>
+            <div class="io-block">
+              <b>سیستم چه می‌دهد؟</b>
+              <ul>
+                <li>نمودار سهم هر علت، روند توقف برنامه‌ای/غیربرنامه‌ای، مقایسه بهره‌وری و نرخ حفاری دکل‌ها، تفکیک پروژه/پیمانکار/شیفت.</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="subtab-card">
+            <div class="subtab-head">
+              <h4>۴. مغزه‌گیری و RQD</h4>
+              <span class="tag tag-violet">کیفیت مغزه</span>
+            </div>
+            <div class="io-block">
+              <b>چه چیزهایی وارد می‌کنیم؟</b>
+              <ul>
+                <li><b>CR:</b> بازه عمقی، طول مغزه بازیابی‌شده، شماره ران/جعبه و سنگ‌شناسی.</li>
+                <li><b>RQD:</b> طول کل ران + طول قطعات به سانتی‌متر (مثلاً <code>18, 25, 12, 7, 34</code>)؛ قطعات زیر ۱۰ سانتی‌متر خودکار حذف می‌شوند!</li>
+                <li><b>تصاویر مغزه:</b> آپلود عکس جعبه همراه با متادیتای خط‌کش/مقیاس (<code>mm/px</code>)، آرایش و کیفیت تصویر.</li>
+              </ul>
+            </div>
+            <div class="io-block">
+              <b>سیستم چه می‌دهد؟</b>
+              <ul>
+                <li>کلاس‌بندی کیفی سنگ (بسیار ضعیف تا عالی)، نمودار عمقی CR/RQD، مقایسه بین گمانه‌ها و امکان بازبینی/اصلاح کارشناسی.</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="subtab-card">
+            <div class="subtab-head">
+              <h4>۵. مدیریت هزینه‌ها</h4>
+              <span class="tag tag-orange">مالی و بودجه</span>
+            </div>
+            <div class="io-block">
+              <b>چه چیزهایی وارد می‌کنیم؟</b>
+              <ul>
+                <li>بودجه برنامه‌ای (در سطح پروژه یا گمانه)</li>
+                <li>هزینه‌ها در ۸ سرفصل (پیمانکار، سوخت، مصرفی، قطعات یدکی، تعمیرات، دستمزد، جابه‌جایی، سایر) با شماره سند.</li>
+              </ul>
+            </div>
+            <div class="io-block">
+              <b>سیستم چه می‌دهد؟</b>
+              <ul>
+                <li>هزینه هر متر حفاری، هزینه هر گمانه، انحراف بودجه، نمودار مقایسه بودجه با هزینه واقعی و تفکیک دکل/پیمانکار.</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="subtab-card">
+            <div class="subtab-head">
+              <h4>۶ و ۷. داشبورد و گزارش‌ساز</h4>
+              <span class="tag tag-emerald">مدیریتی</span>
+            </div>
+            <div class="io-block">
+              <b>قابلیت‌ها:</b>
+              <ul>
+                <li>فیلتر ترکیبی پروژه، گمانه، دکل، پیمانکار، شیفت و بازه روزانه/هفتگی/ماهانه شمسی.</li>
+                <li>انتخاب شاخص‌های دلخواه در گزارش‌ساز و خروجی یک‌کلیکی در ۶ فرمت استاندارد سامانه.</li>
+              </ul>
+            </div>
+            <div class="exports-bar">
+              <span class="export-chip">PDF</span>
+              <span class="export-chip">Word (DOCX)</span>
+              <span class="export-chip">Excel (XLSX)</span>
+              <span class="export-chip">CSV</span>
+              <span class="export-chip">HTML</span>
+              <span class="export-chip">JSON</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="callout callout-info">
+          <div class="callout-ico">ℹ️</div>
+          <div>
+            <b>نکته صادقانه درباره پردازش تصویر خودکار RQD:</b> چون الگوریتم بینایی ماشین (CV) تشخیص شکستگی‌های طبیعی از شکستگی‌های ناشی از حفاری در سامانه نصب نیست، هیچ عدد RQD جعلی از روی عکس معمولی تولید نمی‌شود. در عوض، آپلود و آرشیو عکس، بررسی پیش‌نیازهای کالیبراسیون مقیاس، اندازه‌گیری قطعه‌به‌قطعه و بازبینی مهندسی به‌طور کامل فراهم شده است.
+          </div>
+        </div>
+      </div>
+
+      <!-- فرمول‌ها و KPIهای حفاری -->
+      <div class="card">
+        <h3 class="card-title">
+          <span class="title-icon ic-amber">📐</span>
+          فرمول‌های خودکار و شاخص‌های کلیدی (۱۱ KPI داشبورد حفاری)
+        </h3>
+        <div class="formulas-grid" style="margin-bottom: 16px;">
+          <div class="formula-box emerald">
+            <div class="formula-name">متراژ و نرخ حفاری</div>
+            <div class="formula-eq">Drilled = End - Start<br/>Rate = Drilled / Effective Hours</div>
+            <div class="formula-note">بر حسب متر و متر بر ساعت</div>
+          </div>
+          <div class="formula-box sky">
+            <div class="formula-name">بهره‌وری زمانی دکل</div>
+            <div class="formula-eq">Utilization (%) = (Effective / Scheduled) × 100</div>
+            <div class="formula-note">نسبت ساعات حفاری مفید به ساعات برنامه‌ای</div>
+          </div>
+          <div class="formula-box violet">
+            <div class="formula-name">بازیابی مغزه (CR) و RQD</div>
+            <div class="formula-eq">CR (%) = (Recovered / Interval) × 100<br/>RQD (%) = (Σ pieces ≥ 10cm / Run) × 100</div>
+            <div class="formula-note">فقط قطعات سالم ۱۰ سانتی‌متر و بزرگ‌تر</div>
+          </div>
+          <div class="formula-box rose">
+            <div class="formula-name">هزینه هر متر و انحراف بودجه</div>
+            <div class="formula-eq">Cost/m = Total Cost / Total Meters<br/>Variance = Actual Cost - Planned Cost</div>
+            <div class="formula-note">مقدار مثبت = مازاد هزینه نسبت به بودجه</div>
+          </div>
+        </div>
+        <div class="kpi-grid">
+          <div class="kpi-pill"><span class="kpi-dot" style="background:#10b981"></span>کل متراژ حفاری‌شده</div>
+          <div class="kpi-pill"><span class="kpi-dot" style="background:#f59e0b"></span>متراژ برنامه‌ریزی‌شده</div>
+          <div class="kpi-pill"><span class="kpi-dot" style="background:#0ea5e9"></span>درصد پیشرفت حفاری</div>
+          <div class="kpi-pill"><span class="kpi-dot" style="background:#6366f1"></span>تعداد گمانه‌های فعال</div>
+          <div class="kpi-pill"><span class="kpi-dot" style="background:#059669"></span>میانگین نرخ حفاری</div>
+          <div class="kpi-pill"><span class="kpi-dot" style="background:#8b5cf6"></span>بهره‌وری تجهیزات (%)</div>
+          <div class="kpi-pill"><span class="kpi-dot" style="background:#e11d48"></span>مجموع ساعات توقف</div>
+          <div class="kpi-pill"><span class="kpi-dot" style="background:#0284c7"></span>میانگین Core Recovery (%)</div>
+          <div class="kpi-pill"><span class="kpi-dot" style="background:#0d9488"></span>میانگین RQD (%)</div>
+          <div class="kpi-pill"><span class="kpi-dot" style="background:#d97706"></span>کل هزینه حفاری</div>
+          <div class="kpi-pill"><span class="kpi-dot" style="background:#c92127"></span>میانگین هزینه هر متر</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ══════════════════════════════════════════════════════════════ -->
+    <!-- MODULE 2: MINING FLEET & HAULAGE CYCLE -->
+    <!-- ══════════════════════════════════════════════════════════════ -->
+    <section id="sec-fleet" class="module-section" data-section="fleet">
+      <div class="module-banner fleet">
+        <div>
+          <h2>۲. ماژول چرخه بارگیری و حمل و مدیریت ناوگان معدنی</h2>
+          <p>مدیریت متمرکز ناوگان، ثبت عملکرد روزانه ماشین‌آلات، تحلیل دقیق ۶ مرحله‌ای چرخه حمل، هماهنگی بارگیری-حمل، توقفات (Availability مجزا از Utilization)، جابه‌جایی مواد (Stripping Ratio) و هزینه‌های استخراج متصل به مدیریت دارایی‌ها.</p>
+        </div>
+        <div class="path-badge">مسیر در سایت: استخراج ← چرخه بارگیری و حمل</div>
+      </div>
+
+      <!-- ترتیب شروع کار -->
+      <div class="card">
+        <h3 class="card-title">
+          <span class="title-icon ic-orange">🚛</span>
+          ترتیب درست شروع کار در ماژول ناوگان و حمل
+        </h3>
+        <div class="steps-grid">
+          <div class="step-box orange">
+            <div class="step-num">۱</div>
+            <h4>تعریف موقعیت‌های معدن</h4>
+            <p>در تب <b>«ناوگان و تجهیزات ← نقاط بارگیری/تخلیه»</b> جبهه‌ها، نقاط بارگیری، دپوها، باطله‌ریزی و سنگ‌شکن را تعریف کنید.</p>
+          </div>
+          <div class="step-box orange">
+            <div class="step-num">۲</div>
+            <h4>ثبت ناوگان و اتصال بارگیرها</h4>
+            <p>دامپتراک‌ها، بیل‌ها، شاوله‌ها و لودرها را ثبت کنید؛ برای دامپتراک‌ها <b>سقف بار مجاز</b>، <b>تجهیز بارگیری متصل</b> و <b>کد محل مصرف انبار</b> را وارد نمایید.</p>
+          </div>
+          <div class="step-box orange">
+            <div class="step-num">۳</div>
+            <h4>ثبت عملکرد روزانه و سیکل‌ها</h4>
+            <p>هر شیفت گزارش عملکرد دستگاه‌ها را ثبت کنید و برای تحلیل دقیق گلوگاه‌ها، سیکل‌های ۶ مرحله‌ای حمل را وارد نمایید.</p>
+          </div>
+          <div class="step-box orange">
+            <div class="step-num">۴</div>
+            <h4>پایش هماهنگی، مواد و هزینه</h4>
+            <p>سیستم خودکار تعادل کامیون/بارگیر، نسبت باطله‌برداری، گلوگاه‌های صف و هزینه خالص هر تن را محاسبه و نمایش می‌دهد.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- دیاگرام ۶ مرحله‌ای چرخه حمل -->
+      <div class="card">
+        <h3 class="card-title">
+          <span class="title-icon ic-sky">⏱️</span>
+          معماری ۶ مرحله‌ای تحلیل چرخه بارگیری و حمل (Haulage Cycle)
+        </h3>
+        <div class="cycle-pipeline">
+          <div class="cycle-stage st-1">
+            <div class="s-num">مرحله ۱</div>
+            <div class="s-name">صف بارگیری</div>
+            <div class="s-desc">Queueing Time<br/>هشدار گلوگاه ≥ ۱۸٪</div>
+          </div>
+          <div class="cycle-stage st-2">
+            <div class="s-num">مرحله ۲</div>
+            <div class="s-name">زمان بارگیری</div>
+            <div class="s-desc">Loading Time<br/>عملکرد بیل/لودر</div>
+          </div>
+          <div class="cycle-stage st-3">
+            <div class="s-num">مرحله ۳</div>
+            <div class="s-name">حمل پر</div>
+            <div class="s-desc">Loaded Haul<br/>مقایسه با مسیر خالی</div>
+          </div>
+          <div class="cycle-stage st-4">
+            <div class="s-num">مرحله ۴</div>
+            <div class="s-name">زمان تخلیه</div>
+            <div class="s-desc">Dumping Time<br/>سنگ‌شکن یا دپو</div>
+          </div>
+          <div class="cycle-stage st-5">
+            <div class="s-num">مرحله ۵</div>
+            <div class="s-name">بازگشت خالی</div>
+            <div class="s-desc">Empty Return<br/>پایان چرخه استاندارد</div>
+          </div>
+          <div class="cycle-stage st-6">
+            <div class="s-num">مرحله ۶</div>
+            <div class="s-name">انتظار سیکل بعدی</div>
+            <div class="s-desc">Next Cycle Wait<br/>ثبت جداگانه</div>
+          </div>
+        </div>
+        <div class="callout callout-info">
+          <div class="callout-ico">📡</div>
+          <div>
+            <b>آمادگی تله‌متری و GPS بدون شبیه‌سازی جعلی:</b> تمام رکوردهای دستی با برچسب <b>«ثبت دستی (Manual)»</b> ذخیره می‌شوند و ساختار دیتابیس (فیلدهای <code>data_source</code>، <code>external_source_id</code> و <code>telemetry_metadata</code>) کاملاً برای اتصال آینده به GPS، سیستم FMS، باسکول، سنسور سوخت و PLC آماده است.
+          </div>
+        </div>
+      </div>
+
+      <!-- راهنمای زیرتب‌های ناوگان -->
+      <div class="card">
+        <h3 class="card-title">
+          <span class="title-icon ic-orange">🗂️</span>
+          روش کار با تمام ۹ زیربخش چرخه بارگیری و حمل
+        </h3>
+        <div class="subtabs-grid">
+          <div class="subtab-card">
+            <div class="subtab-head">
+              <h4>۱. ناوگان و تجهیزات</h4>
+              <span class="tag tag-orange">رجیستری</span>
+            </div>
+            <div class="io-block">
+              <b>چه چیزهایی وارد می‌کنیم؟</b>
+              <ul>
+                <li>۸ دسته ماشین‌آلات (دامپتراک، بیل، شاوله، لودر، بولدوزر، گریدر، حفاری، سایر) با ۵ وضعیت (فعال، در حال کار، بیکار، در تعمیر، خارج از سرویس)</li>
+                <li>جستجو، فیلتر، بایگانی، گروه‌بندی ناوگان و تعریف نقاط بارگیری/تخلیه</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="subtab-card">
+            <div class="subtab-head">
+              <h4>۲. عملکرد روزانه تجهیزات</h4>
+              <span class="tag tag-sky">ثبت شیفتی</span>
+            </div>
+            <div class="io-block">
+              <b>ورودی‌ها و اعتبارسنجی:</b>
+              <ul>
+                <li>ساعات برنامه‌ای، کارکرد واقعی، بهره‌برداری مفید، PM و توقف غیربرنامه‌ای + تناژ، سیکل، سوخت و نوع ماده.</li>
+                <li>فرم هوشمند: فیلدهای بارگیر یا دامپتراک خودکار نمایش داده می‌شوند.</li>
+                <li>جلوگیری از گزارش تکراری، اضافه‌بار بالای ۱۲۵٪ سقف تجهیز، قفل گزارش تأییدشده.</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="subtab-card">
+            <div class="subtab-head">
+              <h4>۳. چرخه حمل (۶ مرحله)</h4>
+              <span class="tag tag-violet">تحلیل سیکل</span>
+            </div>
+            <div class="io-block">
+              <b>خروجی‌های تحلیلی:</b>
+              <ul>
+                <li>توزیع دقیقه‌ای و درصدی هر ۶ مرحله، مقایسه کامیون‌ها، بارگیرها، مسیرها و شیفت‌ها.</li>
+                <li>مقایسه زمان حمل پر در برابر بازگشت خالی + هشدار خودکار گلوگاه‌های صف، بارگیری و تخلیه.</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="subtab-card">
+            <div class="subtab-head">
+              <h4>۴. هماهنگی بارگیری و حمل</h4>
+              <span class="tag tag-emerald">تعادل ناوگان</span>
+            </div>
+            <div class="io-block">
+              <b>خروجی خودکار (بدون ورود داده اضافه):</b>
+              <ul>
+                <li>نمایش کامیون‌های متصل به هر بیل/لودر، تناژ هر بارگیر، انتظار کامیون و ساعات بیکاری بارگیر.</li>
+                <li><b>نسبت تطابق ظرفیت (Match Ratio):</b> تشخیص حالت <b>متعادل</b>، <b>کمبود کامیون</b> یا <b>مازاد کامیون</b> + مقایسه جبهه‌ها و شیفت‌ها.</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="subtab-card">
+            <div class="subtab-head">
+              <h4>۵. تحلیل توقفات</h4>
+              <span class="tag tag-rose">۱۲ دسته استاندارد</span>
+            </div>
+            <div class="io-block">
+              <b>ورودی‌ها و خروجی‌ها:</b>
+              <ul>
+                <li>۱۲ دسته استاندارد (مکانیکی، برقی، هیدرولیک، PM، اضطراری، انتظار عملیاتی، کمبود سوخت، قطعه یدکی، اپراتور، جوی، جاده، سایر).</li>
+                <li>نمودار مستقل <b>Availability</b> در برابر <b>Utilization</b> هر تجهیز، پرتکرارترین خرابی‌ها و تفکیک دسته/شیفت/اپراتور/موقعیت.</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="subtab-card">
+            <div class="subtab-head">
+              <h4>۶. جابه‌جایی مواد</h4>
+              <span class="tag tag-emerald">تولید و عیار</span>
+            </div>
+            <div class="io-block">
+              <b>ورودی‌ها و خروجی‌ها:</b>
+              <ul>
+                <li>۴ دسته ماده (سنگ معدنی Ore، باطله Waste، کم‌عیار، سایر) + تعریف دسته جدید و هدف برنامه‌ای تولید.</li>
+                <li>محاسبه خودکار <b>Stripping Ratio = Waste ÷ Ore</b>، درصد تحقق برنامه و تفکیک بر اساس نقطه بارگیری و مقصد.</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="subtab-card">
+            <div class="subtab-head">
+              <h4>۷. هزینه‌های استخراج</h4>
+              <span class="tag tag-orange">متصل به دارایی‌ها</span>
+            </div>
+            <div class="io-block">
+              <b>ضد شمارش مضاعف:</b>
+              <ul>
+                <li>۸ سرفصل هزینه + قواعد تخصیص + نمایش مرجع رکوردهای منطبق در تب <b>«خروجی از انبار»</b> مدیریت دارایی‌ها.</li>
+                <li>تیک <b>«قبلاً در مدیریت دارایی‌ها ثبت شده»</b> از جمع مجدد هزینه‌ها در هزینه خالص استخراج جلوگیری می‌کند.</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="subtab-card">
+            <div class="subtab-head">
+              <h4>۸ و ۹. داشبورد و گزارش‌ساز</h4>
+              <span class="tag tag-sky">۱۳ KPI + ۶ فرمت</span>
+            </div>
+            <div class="io-block">
+              <b>امکانات مدیریتی:</b>
+              <ul>
+                <li>فیلتر کامل بر اساس تجهیز، دسته، شیفت، اپراتور، بارگیری، تخلیه، ماده و بازه تاریخ شمسی.</li>
+                <li>انتخاب KPIهای دلخواه و دریافت خروجی PDF، Word، Excel، CSV، HTML و JSON.</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- فرمول‌ها و KPIهای ناوگان -->
+      <div class="card">
+        <h3 class="card-title">
+          <span class="title-icon ic-amber">📐</span>
+          فرمول‌های کلیدی و ۱۳ KPI داشبورد مدیریت استخراج
+        </h3>
+        <div class="formulas-grid" style="margin-bottom: 16px;">
+          <div class="formula-box sky">
+            <div class="formula-name">دسترس‌پذیری در برابر بهره‌برداری (کاملاً مجزا)</div>
+            <div class="formula-eq">Availability (%) = ((Sched - Downtime) / Sched) × 100<br/>Utilization (%) = (Effective / Sched) × 100</div>
+            <div class="formula-note">دستگاه می‌تواند آماده (Availability بالا) اما بیکار (Utilization پایین) باشد.</div>
+          </div>
+          <div class="formula-box violet">
+            <div class="formula-name">چرخه حمل و بهره‌وری</div>
+            <div class="formula-eq">Cycle = Queue + Load + Loaded + Dump + Empty<br/>Productivity = Total Tonnage / Effective Hours</div>
+            <div class="formula-note">میانگین بار = کل تناژ ÷ تعداد سیکل‌های معتبر</div>
+          </div>
+          <div class="formula-box emerald">
+            <div class="formula-name">نسبت باطله‌برداری (Stripping Ratio)</div>
+            <div class="formula-eq">Stripping Ratio = Waste Tonnage / Ore Tonnage</div>
+            <div class="formula-note">مقایسه مستقیم با هدف برنامه‌ای معدن</div>
+          </div>
+          <div class="formula-box rose">
+            <div class="formula-name">هزینه و سوخت به ازای هر تن</div>
+            <div class="formula-eq">Cost/Ton = Net Applicable Cost / Total Tonnage<br/>Fuel/Ton = Total Fuel Liters / Total Tonnage</div>
+            <div class="formula-note">بدون شمارش مضاعف هزینه‌های مدیریت دارایی‌ها</div>
+          </div>
+        </div>
+        <div class="kpi-grid">
+          <div class="kpi-pill"><span class="kpi-dot" style="background:#10b981"></span>کل مواد جابه‌جاشده (تن)</div>
+          <div class="kpi-pill"><span class="kpi-dot" style="background:#0ea5e9"></span>تناژ ماده معدنی (Ore)</div>
+          <div class="kpi-pill"><span class="kpi-dot" style="background:#64748b"></span>تناژ باطله (Waste)</div>
+          <div class="kpi-pill"><span class="kpi-dot" style="background:#f59e0b"></span>نسبت باطله‌برداری (SR)</div>
+          <div class="kpi-pill"><span class="kpi-dot" style="background:#059669"></span>تعداد تجهیزات فعال</div>
+          <div class="kpi-pill"><span class="kpi-dot" style="background:#0284c7"></span>Availability ناوگان (%)</div>
+          <div class="kpi-pill"><span class="kpi-dot" style="background:#7c3aed"></span>Utilization ناوگان (%)</div>
+          <div class="kpi-pill"><span class="kpi-dot" style="background:#e11d48"></span>کل ساعات توقف ناوگان</div>
+          <div class="kpi-pill"><span class="kpi-dot" style="background:#0891b2"></span>میانگین زمان چرخه حمل</div>
+          <div class="kpi-pill"><span class="kpi-dot" style="background:#16a34a"></span>میانگین بار هر سیکل</div>
+          <div class="kpi-pill"><span class="kpi-dot" style="background:#475569"></span>تعداد کل سیکل‌های حمل</div>
+          <div class="kpi-pill"><span class="kpi-dot" style="background:#d97706"></span>مصرف سوخت هر تن</div>
+          <div class="kpi-pill"><span class="kpi-dot" style="background:#c92127"></span>هزینه استخراج هر تن</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ══════════════════════════════════════════════════════════════ -->
+    <!-- SECTION 3: RBAC & BEST PRACTICES -->
+    <!-- ══════════════════════════════════════════════════════════════ -->
+    <section id="sec-rbac" class="module-section" data-section="rbac">
+      <div class="module-banner rbac">
+        <div>
+          <h2>۳. ماتریس نقش‌ها، دسترسی‌ها و نکات کلیدی بهره‌برداری</h2>
+          <p>هر دو ماژول دقیقاً از سیستم کاربران، نقش‌ها و مجوزهای تفکیکی هر تب (<code>tab.&lt;id&gt;.*</code>) و لاگ فعالیت‌های سامانه معدنکو استفاده می‌کنند.</p>
+        </div>
+        <div class="path-badge">مدیریت ← کاربران و دسترسی‌ها</div>
+      </div>
+
+      <div class="card">
+        <h3 class="card-title">
+          <span class="title-icon ic-amber">🛡️</span>
+          ماتریس دسترسی نقش‌ها در هر دو ماژول
+        </h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>نقش کاربری</th>
+                <th>مشاهده داشبورد و گزارش</th>
+                <th>ثبت گزارش روزانه / سیکل / مغزه</th>
+                <th>ویرایش و حذف رکورد باز</th>
+                <th>تأیید، رد و بازگشایی گزارش قفل</th>
+                <th>بازبینی CR/RQD و مدیریت هزینه‌ها</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><b>اپراتور (<code>operator</code>)</b></td>
+                <td><span class="badge-ok">مجاز</span></td>
+                <td><span class="badge-ok">مجاز</span></td>
+                <td><span class="badge-part">بر اساس مجوز تب</span></td>
+                <td><span class="badge-no">غیرمجاز</span></td>
+                <td><span class="badge-no">غیرمجاز</span></td>
+              </tr>
+              <tr>
+                <td><b>مدیر کارخانه / سرپرست (<code>manager</code>)</b></td>
+                <td><span class="badge-ok">مجاز</span></td>
+                <td><span class="badge-ok">مجاز</span></td>
+                <td><span class="badge-ok">مجاز</span></td>
+                <td><span class="badge-ok">مجاز</span></td>
+                <td><span class="badge-ok">مجاز</span></td>
+              </tr>
+              <tr>
+                <td><b>بیننده / مدیر ارشد (<code>viewer</code>)</b></td>
+                <td><span class="badge-ok">مجاز (فقط خواندنی)</span></td>
+                <td><span class="badge-no">غیرمجاز</span></td>
+                <td><span class="badge-no">غیرمجاز</span></td>
+                <td><span class="badge-no">غیرمجاز</span></td>
+                <td><span class="badge-no">غیرمجاز</span></td>
+              </tr>
+              <tr>
+                <td><b>مدیر سیستم (<code>admin</code>)</b></td>
+                <td><span class="badge-ok">دسترسی کامل همه کارخانه‌ها</span></td>
+                <td><span class="badge-ok">کامل</span></td>
+                <td><span class="badge-ok">کامل</span></td>
+                <td><span class="badge-ok">کامل</span></td>
+                <td><span class="badge-ok">کامل</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="callout callout-good">
+          <div class="callout-ico">✅</div>
+          <div>
+            <b>نکته مهم ممیزی (Audit Trail):</b> تمام ایجادها، ویرایش‌ها، حذف‌ها، تأییدها، رد کردن‌ها و بازگشایی‌های گزارش‌ها به‌صورت خودکار با نام کاربر، تاریخ/ساعت و جزئیات تغییر فیلدها در بخش <b>«مدیریت ← لاگ فعالیت‌ها»</b> ذخیره می‌شوند و هیچ گزارش تأییدشده‌ای بدون ثبت دلیل قابل تغییر نیست.
+          </div>
+        </div>
+        <div class="callout callout-warn">
+          <div class="callout-ico">💡</div>
+          <div>
+            <b>توصیه عملی برای شروع سریع:</b> برای تست اولیه کافی است در هر ماژول ۱ پروژه/موقعیت، ۲ دستگاه و ۲ تا ۳ گزارش روزانه ثبت کنید؛ بلافاصله تمام نمودارهای روند، مقایسه‌ها، تحلیل گلوگاه‌ها، شاخص‌های CR/RQD و خروجی PDF/Excel زنده و فعال می‌شوند.
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    راهنمای رسمی ماژول‌های «حفاری اکتشافی» و «چرخه بارگیری و حمل» — سامانه جامع پایش معدن <b>معدنکو (MADANCO)</b>
+  </footer>
+
+  <script>
+    function filterSection(key, btn) {
+      document.querySelectorAll('.nav-tab').forEach(b => b.classList.remove('active'));
+      if (btn) btn.classList.add('active');
+      document.querySelectorAll('.module-section').forEach(sec => {
+        if (key === 'all' || sec.dataset.section === key) {
+          sec.classList.remove('hidden');
+        } else {
+          sec.classList.add('hidden');
+        }
+      });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function toggleTheme() {
+      const root = document.documentElement;
+      const isDark = root.classList.toggle('dark');
+      document.getElementById('themeBtn').textContent = isDark ? '☀️ حالت روشن' : '🌙 حالت تاریک';
+    }
+  </script>
+</body>
+</html>

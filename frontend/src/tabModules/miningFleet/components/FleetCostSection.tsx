@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Coins, Fuel, Info, Plus, Save, Trash2 } from 'lucide-react'
+import { Coins, Fuel, Plus, Save, Trash2 } from 'lucide-react'
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { createFleetExpense, deleteFleetExpense, getFleetCostAnalytics, listFleetExpenses } from '../../../api/miningFleet'
 import JalaliDateInput from '../../../components/ui/JalaliDateInput'
@@ -101,35 +101,22 @@ export default function FleetCostSection({
 
   const s = analytics?.summary
   const currency = analytics?.currency || 'تومان'
-  const assetRef = analytics?.asset_management_reference
 
   return (
     <div className="space-y-5">
       <FleetFilterBar bootstrap={bootstrap} filters={filters} onChange={onFiltersChange} showOperator={false} />
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        {assetRef && (
-          <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-200">
-            <Info className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
-            <div>
-              <b>اتصال به مدیریت دارایی‌ها (بدون شمارش مضاعف):</b>{' '}
-              {assetRef.connected_tabs?.length
-                ? `${assetRef.matched_records_count} رکورد منطبق با کد تجهیز/محل مصرف در تب‌های مدیریت دارایی‌ها به مبلغ ${fmtMoney(assetRef.matched_total_amount, currency)} شناسایی شد.`
-                : 'تب فعال مدیریت دارایی‌ها در این کارخانه یافت نشد.'}{' '}
-              هزینه‌هایی که قبلاً در انبار/دارایی ثبت شده‌اند با تیک عدم شمارش مضاعف از جمع خالص جدا می‌مانند.
-            </div>
-          </div>
-        )}
-        {caps.can_manage_costs && (
+      {caps.can_manage_costs && (
+        <div className="flex justify-end">
           <button type="button" className="btn-primary text-xs" onClick={() => setModalOpen(true)}>
             <Plus className="h-4 w-4" /> ثبت هزینه عملیاتی
           </button>
-        )}
-      </div>
+        </div>
+      )}
 
       {error && <ErrorBanner message={error} onRetry={load} />}
       {loading && !analytics ? (
-        <Loading label="در حال تحلیل هزینه‌های عملیاتی ناوگان..." />
+        <Loading label="در حال بارگذاری..." />
       ) : s ? (
         <>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">

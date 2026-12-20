@@ -697,6 +697,52 @@ class FactoryTabOutput(models.Model):
         return f"{self.tab.name} - {self.name}"
 
 
+class FactoryTabBulkBatch(models.Model):
+    """دسته ثبت گروهی رکوردهای یک تب برای مشاهده سوابق و حذف یکجا."""
+
+    SOURCE_CHOICES = (
+        ("manual", "دستی"),
+        ("excel", "اکسل"),
+    )
+
+    tab = models.ForeignKey(
+        FactoryTab,
+        on_delete=models.CASCADE,
+        related_name="bulk_batches",
+        verbose_name="تب",
+    )
+    created_by = models.ForeignKey(
+        "auth.User",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="created_tab_bulk_batches",
+        verbose_name="ثبت‌کننده",
+    )
+    source = models.CharField(
+        max_length=32,
+        choices=SOURCE_CHOICES,
+        default="manual",
+        verbose_name="منبع",
+    )
+    label = models.CharField(max_length=200, blank=True, default="", verbose_name="عنوان")
+    initial_count = models.PositiveIntegerField(default=0, verbose_name="تعداد اولیه")
+    date_from = models.DateField(null=True, blank=True, verbose_name="از تاریخ")
+    date_to = models.DateField(null=True, blank=True, verbose_name="تا تاریخ")
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True, verbose_name="زمان ثبت")
+
+    class Meta:
+        verbose_name = "دسته ثبت گروهی"
+        verbose_name_plural = "دسته‌های ثبت گروهی"
+        ordering = ["-created_at", "-id"]
+        indexes = [
+            models.Index(fields=["tab", "-created_at"]),
+        ]
+
+    def __str__(self):
+        return f"{self.tab.name} — #{self.id} ({self.initial_count})"
+
+
 class FactoryTabRecord(models.Model):
     """رکورد ثبت‌شده یک تب — ورودی‌ها + خروجی‌های محاسبه‌شده."""
 
@@ -705,6 +751,14 @@ class FactoryTabRecord(models.Model):
         on_delete=models.CASCADE,
         related_name="records",
         verbose_name="تب",
+    )
+    bulk_batch = models.ForeignKey(
+        FactoryTabBulkBatch,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="records",
+        verbose_name="دسته ثبت گروهی",
     )
     line = models.ForeignKey(
         ProductionLine,

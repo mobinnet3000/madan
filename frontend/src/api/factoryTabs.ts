@@ -242,6 +242,7 @@ export const bulkRecomputeTabRecords = (payload: {
     .then((r) => r.data)
 
 export interface BulkCreateTabRecordsResponse {
+  batch_id?: number | null
   created_count: number
   failed_count: number
   results: { index: number; ok: boolean; id?: number; error?: string }[]
@@ -250,6 +251,7 @@ export interface BulkCreateTabRecordsResponse {
 export const createFactoryTabRecordsBulk = (
   tabId: number,
   rows: Omit<FactoryTabRecordPayload, 'tab'>[],
+  meta?: { batch_id?: number | null; source?: 'manual' | 'excel'; batch_label?: string },
 ) =>
   api
     .post<BulkCreateTabRecordsResponse>(
@@ -257,7 +259,63 @@ export const createFactoryTabRecordsBulk = (
       {
         tab: tabId,
         rows,
+        ...(meta?.batch_id ? { batch_id: meta.batch_id } : {}),
+        ...(meta?.source ? { source: meta.source } : {}),
+        ...(meta?.batch_label ? { batch_label: meta.batch_label } : {}),
       },
+      { timeout: 120000 },
+    )
+    .then((r) => r.data)
+
+export interface FactoryTabBulkBatchItem {
+  id: number
+  source: 'manual' | 'excel' | string
+  label: string
+  initial_count: number
+  remaining_count: number
+  date_from: string | null
+  date_to: string | null
+  date_from_jalali: string
+  date_to_jalali: string
+  created_at: string | null
+  created_at_jalali: string
+  created_time: string
+  created_by_name: string
+}
+
+export const listFactoryTabBulkBatches = (tabId: number) =>
+  api
+    .get<{ results: FactoryTabBulkBatchItem[]; count: number }>('/factory-tab-records/bulk-batches/', {
+      params: { tab: tabId },
+    })
+    .then((r) => r.data)
+
+export const deleteFactoryTabBulkBatch = (tabId: number, batchId?: number | 'latest') =>
+  api
+    .post<{ batch_id: number; deleted_count: number }>('/factory-tab-records/delete-bulk-batch/', {
+      tab: tabId,
+      ...(batchId != null ? { batch_id: batchId } : { batch_id: 'latest' }),
+    })
+    .then((r) => r.data)
+
+export const getMatchingFactoryTabRecordIds = (
+  filters: FactoryTabRecordFilters & {
+    ordering?: string
+    search?: string
+    search_field?: string
+  } = {},
+) =>
+  api
+    .get<{ count: number; ids: number[] }>('/factory-tab-records/matching-ids/', {
+      params: buildQuery(filters as Record<string, unknown>),
+    })
+    .then((r) => r.data)
+
+export const bulkDeleteFactoryTabRecords = (tabId: number, ids: number[]) =>
+  api
+    .post<{ deleted_count: number }>(
+      '/factory-tab-records/bulk-delete/',
+      { tab: tabId, ids },
       { timeout: 120000 },
     )
     .then((r) => r.data)

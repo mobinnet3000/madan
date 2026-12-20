@@ -343,9 +343,6 @@ export default function DowntimeViewSettingsModal({
 
         {section === 'summary' && (
           <div className="space-y-3">
-            <p className="text-xs text-slate-500">
-              نحوه محاسبه کارت‌های خلاصه بالای جدول توقفات را انتخاب کنید (روی کارت‌ها نیز می‌توانید کلیک کنید تا سریع تغییر کنند):
-            </p>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               {[
                 { key: 'downtime' as const, label: 'شاخص مدت توقف' },

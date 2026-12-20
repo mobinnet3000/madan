@@ -136,6 +136,10 @@ export default function BulkRecordModal({ open, onClose, tab, schema: propSchema
     createEmptyRow(),
     createEmptyRow(),
   ])
+  const [batchMeta, setBatchMeta] = useState<{ source: 'manual' | 'excel'; label: string }>({
+    source: 'manual',
+    label: '',
+  })
 
   // همگام‌سازی کلیدهای ورودی در صورت بارگذاری اسکیما
   useEffect(() => {
@@ -568,6 +572,7 @@ export default function BulkRecordModal({ open, onClose, tab, schema: propSchema
       }
 
       const initialSheet = nonEmptySheetNames[0]
+      setBatchMeta({ source: 'excel', label: file.name })
       openImportMapper(
         `فایل «${file.name}»`,
         sheetsData[initialSheet],
@@ -709,6 +714,7 @@ export default function BulkRecordModal({ open, onClose, tab, schema: propSchema
 
     let successCount = 0
     let failCount = 0
+    let currentBatchId: number | null = null
     const CHUNK_SIZE = 500
 
     for (let start = 0; start < pendingEntries.length; start += CHUNK_SIZE) {
@@ -723,7 +729,15 @@ export default function BulkRecordModal({ open, onClose, tab, schema: propSchema
         const res = await createFactoryTabRecordsBulk(
           tab.id,
           chunk.map((c) => c.payload),
+          {
+            batch_id: currentBatchId,
+            source: batchMeta.source,
+            batch_label: batchMeta.label,
+          },
         )
+        if (!currentBatchId && res.batch_id) {
+          currentBatchId = res.batch_id
+        }
         const byLocalIdx = new Map(res.results.map((item) => [item.index, item]))
         setRows((prev) =>
           prev.map((r, idx) => {
@@ -1038,19 +1052,6 @@ export default function BulkRecordModal({ open, onClose, tab, schema: propSchema
                 <RotateCcw className="h-3.5 w-3.5" />
               </button>
             </div>
-          </div>
-
-          {/* راهنمای تاریخ و قالب اکسل */}
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800 border border-amber-200 dark:bg-amber-950/30 dark:text-amber-300 dark:border-amber-800/60">
-            <div className="flex items-center gap-2">
-              <Info className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
-              <span>
-                <strong>ورود گروهی با اکسل:</strong> از بخش «مدیریت قالب و تاریخ» می‌توانید ترتیب ستون‌ها و فرمت تاریخ را تنظیم کنید. ستون‌های اضافی فایل اکسل در زمان ثبت نادیده گرفته می‌شوند.
-              </span>
-            </div>
-            <span className="rounded-lg bg-white/80 px-2 py-0.5 text-[11px] font-bold text-amber-900 dark:bg-slate-900/60 dark:text-amber-200">
-              فرمت قالب: {EXCEL_DATE_FORMAT_OPTIONS.find((o) => o.value === excelConfig.templateDateFormat)?.example}
-            </span>
           </div>
 
           {/* جدول اصلی ورود داده‌ها */}

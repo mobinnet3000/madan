@@ -59,6 +59,7 @@ INSTALLED_APPS = [
     'machines',
     'exploration_drilling',
     'mining_fleet',
+    'blast_optimization',
 ]
 
 # ── Middleware ──
@@ -177,8 +178,19 @@ if FRONTEND_DIST_DIR.exists():
 # ── Media ──
 MEDIA_URL = config('DJANGO_MEDIA_URL', default='/media/')
 MEDIA_ROOT = config('DJANGO_MEDIA_ROOT', default=str(BASE_DIR / 'media'))
-DATA_UPLOAD_MAX_MEMORY_SIZE = 6 * 1024 * 1024
-FILE_UPLOAD_MAX_MEMORY_SIZE = 6 * 1024 * 1024
+DATA_UPLOAD_MAX_MEMORY_SIZE = 15 * 1024 * 1024
+FILE_UPLOAD_MAX_MEMORY_SIZE = 15 * 1024 * 1024
+
+# ── Blast Optimization AI (AvalAI / Direct Google Gemini / External CV) ──
+AVALAI_BASE_URL = config('AVALAI_BASE_URL', default='https://api.avalai.ir/v1')
+AVALAI_API_KEY = config('AVALAI_API_KEY', default='')
+AVALAI_DEFAULT_MODEL = config('AVALAI_DEFAULT_MODEL', default='gemini-2.5-pro')
+AVALAI_TIMEOUT_SECONDS = config('AVALAI_TIMEOUT_SECONDS', default=120, cast=int)
+GEMINI_API_KEY = config('GEMINI_API_KEY', default='')
+GEMINI_DEFAULT_MODEL = config('GEMINI_DEFAULT_MODEL', default='gemini-4-hydrogen')
+GEMINI_TIMEOUT_SECONDS = config('GEMINI_TIMEOUT_SECONDS', default=120, cast=int)
+BLAST_EXTERNAL_CV_URL = config('BLAST_EXTERNAL_CV_URL', default='')
+BLAST_MAX_IMAGE_BYTES = 12 * 1024 * 1024
 
 # ── Security (auto-enabled when DEBUG=False) ──
 if not DEBUG:

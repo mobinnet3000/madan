@@ -1,5 +1,5 @@
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Count, Q
 from django.http import FileResponse, Http404
 from datetime import datetime
 from rest_framework import viewsets, permissions, status
@@ -17,6 +17,7 @@ from .models import (
     PdfReportTemplate,
     ParentTab,
     FactoryTab,
+    FactoryTabBulkBatch,
     FactoryTabInput,
     FactoryTabOutput,
     FactoryTabRecord,
@@ -1787,9 +1788,50 @@ class FactoryTabRecordViewSet(viewsets.ModelViewSet):
             )
             create_indices.append(idx)
 
+        batch_id_out = None
         if to_create:
+            raw_source = str(data.get("source") or "manual").strip().lower()
+            source = "excel" if raw_source == "excel" else "manual"
+            batch_label = str(data.get("batch_label") or "").strip()[:200]
+            raw_batch_id = data.get("batch_id")
+            dates_from = [r.date_from for r in to_create if r.date_from]
+            dates_to = [r.date_to for r in to_create if r.date_to]
+            min_date = min(dates_from) if dates_from else None
+            max_date = max(dates_to) if dates_to else None
+
             with transaction.atomic():
+                batch = None
+                if raw_batch_id:
+                    try:
+                        batch = FactoryTabBulkBatch.objects.select_for_update().get(
+                            pk=int(raw_batch_id), tab=tab
+                        )
+                    except (FactoryTabBulkBatch.DoesNotExist, TypeError, ValueError):
+                        batch = None
+                if batch is None:
+                    batch = FactoryTabBulkBatch.objects.create(
+                        tab=tab,
+                        created_by=user if getattr(user, "is_authenticated", False) else None,
+                        source=source,
+                        label=batch_label,
+                        initial_count=len(to_create),
+                        date_from=min_date,
+                        date_to=max_date,
+                    )
+                else:
+                    batch.initial_count = (batch.initial_count or 0) + len(to_create)
+                    if min_date and (batch.date_from is None or min_date < batch.date_from):
+                        batch.date_from = min_date
+                    if max_date and (batch.date_to is None or max_date > batch.date_to):
+                        batch.date_to = max_date
+                    if batch_label and not batch.label:
+                        batch.label = batch_label
+                    batch.save(update_fields=["initial_count", "date_from", "date_to", "label"])
+
+                for obj in to_create:
+                    obj.bulk_batch = batch
                 created = FactoryTabRecord.objects.bulk_create(to_create, batch_size=500)
+                batch_id_out = batch.id
                 for idx, obj in zip(create_indices, created):
                     results[idx] = {"index": idx, "ok": True, "id": obj.id}
                 log_activity(
@@ -1802,6 +1844,7 @@ class FactoryTabRecordViewSet(viewsets.ModelViewSet):
                     factory=tab.factory,
                     details={
                         "tab": tab.name,
+                        "batch_id": batch.id,
                         "created_count": len(created),
                         "failed_count": len(rows) - len(created),
                     },
@@ -1812,12 +1855,190 @@ class FactoryTabRecordViewSet(viewsets.ModelViewSet):
         http_status = status.HTTP_201_CREATED if created_count > 0 else status.HTTP_200_OK
         return Response(
             {
+                "batch_id": batch_id_out,
                 "created_count": created_count,
                 "failed_count": failed_count,
                 "results": results,
             },
             status=http_status,
         )
+
+    @action(detail=False, methods=["get"], url_path="bulk-batches")
+    def bulk_batches(self, request):
+        """فهرست دسته‌های ثبت گروهی فعال برای یک تب."""
+        from django.utils import timezone as dj_tz
+        from .jalali import to_jalali
+
+        tab_id = request.query_params.get("tab") or request.query_params.get("tab_id")
+        if not tab_id:
+            return _error("تب (tab) الزامی است.")
+        tab = _get_scoped_tab(request, tab_id)
+        _require_tab_perm(request, tab.id, "view")
+
+        qs = (
+            FactoryTabBulkBatch.objects.filter(tab=tab)
+            .select_related("created_by")
+            .annotate(remaining_count=Count("records"))
+            .filter(remaining_count__gt=0)
+            .order_by("-created_at", "-id")[:100]
+        )
+
+        items = []
+        for b in qs:
+            local_dt = dj_tz.localtime(b.created_at) if b.created_at else None
+            u = b.created_by
+            user_name = ""
+            if u:
+                full = f"{u.first_name or ''} {u.last_name or ''}".strip()
+                user_name = full or u.username
+            items.append(
+                {
+                    "id": b.id,
+                    "source": b.source,
+                    "label": b.label or "",
+                    "initial_count": b.initial_count,
+                    "remaining_count": b.remaining_count,
+                    "date_from": b.date_from.isoformat() if b.date_from else None,
+                    "date_to": b.date_to.isoformat() if b.date_to else None,
+                    "date_from_jalali": to_jalali(b.date_from) if b.date_from else "",
+                    "date_to_jalali": to_jalali(b.date_to) if b.date_to else "",
+                    "created_at": b.created_at.isoformat() if b.created_at else None,
+                    "created_at_jalali": to_jalali(local_dt) if local_dt else "",
+                    "created_time": local_dt.strftime("%H:%M") if local_dt else "",
+                    "created_by_name": user_name,
+                }
+            )
+        return Response({"results": items, "count": len(items)})
+
+    @action(detail=False, methods=["post"], url_path="delete-bulk-batch")
+    def delete_bulk_batch(self, request):
+        """حذف کامل رکوردهای یک دسته ثبت گروهی (یا آخرین دسته ثبت گروهی)."""
+        data = request.data or {}
+        tab_id = data.get("tab") or data.get("tab_id")
+        if isinstance(tab_id, dict):
+            tab_id = tab_id.get("id")
+        if not tab_id:
+            return _error("تب (tab) الزامی است.")
+        tab = _get_scoped_tab(request, tab_id)
+        _require_tab_perm(request, tab.id, "delete")
+
+        raw_batch_id = data.get("batch_id")
+        with transaction.atomic():
+            if not raw_batch_id or str(raw_batch_id) == "latest":
+                batch = (
+                    FactoryTabBulkBatch.objects.filter(tab=tab)
+                    .annotate(remaining_count=Count("records"))
+                    .filter(remaining_count__gt=0)
+                    .order_by("-created_at", "-id")
+                    .first()
+                )
+            else:
+                try:
+                    batch = FactoryTabBulkBatch.objects.filter(
+                        tab=tab, pk=int(raw_batch_id)
+                    ).first()
+                except (TypeError, ValueError):
+                    return _error("شناسه دسته نامعتبر است.")
+
+            if batch is None:
+                return _error("دسته ثبت گروهی یافت نشد.", code=status.HTTP_404_NOT_FOUND)
+
+            bid = batch.id
+            rec_qs = FactoryTabRecord.objects.filter(tab=tab, bulk_batch=batch)
+            deleted_count = rec_qs.count()
+            rec_qs.delete()
+            batch.delete()
+
+            log_activity(
+                request.user,
+                "delete",
+                "حذف ثبت گروهی رکوردها",
+                f"{tab.name} — {deleted_count} رکورد",
+                request,
+                description=f"حذف دسته ثبت گروهی #{bid} شامل {deleted_count} رکورد در تب «{tab.name}»",
+                factory=tab.factory,
+                details={
+                    "tab": tab.name,
+                    "batch_id": bid,
+                    "deleted_count": deleted_count,
+                },
+            )
+
+        return Response({"batch_id": bid, "deleted_count": deleted_count})
+
+    @action(detail=False, methods=["get"], url_path="matching-ids")
+    def matching_ids(self, request):
+        """بازگرداندن شناسه تمام رکوردهای منطبق با فیلترها و جستجوی فعلی در تمام صفحات."""
+        tab_id = request.query_params.get("tab") or request.query_params.get("tab_id")
+        if not tab_id:
+            return _error("تب (tab) الزامی است.")
+        tab = _get_scoped_tab(request, tab_id)
+        _require_tab_perm(request, tab.id, "view")
+
+        base_qs = FactoryTabRecord.objects.filter(tab=tab)
+        qs = self._apply_search_from_request(self.filter_queryset(base_qs), request)
+        ordering = request.query_params.get("ordering") or "date_desc"
+        ids = list(qs.order_by(*self._order_for_param(ordering)).values_list("id", flat=True))
+        return Response({"count": len(ids), "ids": ids})
+
+    @action(detail=False, methods=["post"], url_path="bulk-delete")
+    def bulk_delete(self, request):
+        """حذف گروهی رکوردهای انتخاب‌شده یک تب در یک تراکنش."""
+        data = request.data or {}
+        tab_id = data.get("tab") or data.get("tab_id")
+        if isinstance(tab_id, dict):
+            tab_id = tab_id.get("id")
+        if not tab_id:
+            return _error("تب (tab) الزامی است.")
+        tab = _get_scoped_tab(request, tab_id)
+        _require_tab_perm(request, tab.id, "delete")
+
+        raw_ids = data.get("ids")
+        if not isinstance(raw_ids, list) or not raw_ids:
+            return _error("حداقل یک رکورد برای حذف انتخاب کنید.")
+        clean_ids = []
+        seen = set()
+        for x in raw_ids:
+            try:
+                ix = int(x)
+            except (TypeError, ValueError):
+                continue
+            if ix not in seen:
+                seen.add(ix)
+                clean_ids.append(ix)
+        if not clean_ids:
+            return _error("شناسه معتبری برای حذف ارسال نشده است.")
+
+        deleted_count = 0
+        with transaction.atomic():
+            for start in range(0, len(clean_ids), 500):
+                chunk = clean_ids[start : start + 500]
+                qs = FactoryTabRecord.objects.filter(tab=tab, id__in=chunk)
+                cnt = qs.count()
+                if cnt:
+                    qs.delete()
+                    deleted_count += cnt
+
+            FactoryTabBulkBatch.objects.filter(tab=tab).annotate(
+                rem=Count("records")
+            ).filter(rem=0).delete()
+
+            if deleted_count > 0:
+                log_activity(
+                    request.user,
+                    "delete",
+                    "حذف گروهی رکوردها",
+                    f"{tab.name} — {deleted_count} رکورد",
+                    request,
+                    description=f"حذف گروهی {deleted_count} رکورد انتخاب‌شده در تب «{tab.name}»",
+                    factory=tab.factory,
+                    details={
+                        "tab": tab.name,
+                        "deleted_count": deleted_count,
+                    },
+                )
+
+        return Response({"deleted_count": deleted_count})
 
     @action(detail=False, methods=["post"], url_path="bulk-recompute")
     def bulk_recompute(self, request):

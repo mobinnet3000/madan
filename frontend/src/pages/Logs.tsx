@@ -33,11 +33,8 @@ export default function Logs() {
     <div className="card-glass mx-auto mt-8 max-w-xl p-8 text-center">
       <ClipboardList className="mx-auto mb-3 h-10 w-10 text-rose-500" />
       <h2 className="text-lg font-black text-[#0f1821] dark:text-white">
-        هنوز تب توقفاتی برای این کارخانه ساخته نشده است
+        تب توقفاتی تعریف نشده است
       </h2>
-      <p className="mt-2 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-        بخش توقفات خط تولید اکنون به صورت ماژول «تب توقفاتی» پیاده‌سازی شده است و می‌توانید یک یا چند تب توقفاتی مستقل در بخش مدیریت تب‌ها ایجاد کنید.
-      </p>
       <div className="mt-5 flex justify-center gap-2">
         <Link to="/" className="btn-ghost text-xs">
           بازگشت به داشبورد

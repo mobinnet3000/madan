@@ -243,7 +243,6 @@ function AttrsTab({ canManage, notify }: any) {
       {tab2 === 'attr' && <SimpleCrud url="/attributes/" canManage={canManage} notify={notify} cols={[{ k: 'name', label: 'نام' }, { k: 'unit', label: 'واحد' }]} />}
       {tab2 === 'dtpl' && <SimpleCrud url="/device-templates/" canManage={canManage} notify={notify} cols={[{ k: 'name', label: 'نام' }, { k: 'description', label: 'توضیحات' }]} />}
       {tab2 === 'ltpl' && <SimpleCrud url="/production-line-templates/" canManage={canManage} notify={notify} cols={[{ k: 'name', label: 'نام' }, { k: 'description', label: 'توضیحات' }]} />}
-      <p className="mt-3 text-xs text-slate-400">تخصیص ویژگی‌ها به الگوها از بخش مدیریت سامانه قابل تنظیم است.</p>
     </div>
   )
 }
@@ -557,11 +556,8 @@ function TabsSettingsTab({ notify, reload }: any) {
           <div>
             <div className="flex items-center gap-2 text-sm font-black text-ink-800 dark:text-slate-100">
               <FolderTree className="h-4 w-4 text-[#efa73f]" />
-              تب‌های مادر (دسته‌بندی منوی اصلی) — کارخانه «{selectedFactory.name}»
+              تب‌های مادر — {selectedFactory.name}
             </div>
-            <p className="mt-0.5 text-xs text-ink-500 dark:text-slate-400">
-              تب‌های مادر در نوار منوی بالای سایت نمایش داده می‌شوند. می‌توانید آن‌ها را بسازید، ویرایش کنید یا فعال/غیرفعال نمایید.
-            </p>
           </div>
           {canManage && (
             <button className="btn-primary text-xs" onClick={openCreateParent}>
@@ -638,11 +634,8 @@ function TabsSettingsTab({ notify, reload }: any) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <div className="text-sm font-black text-ink-800 dark:text-slate-100">
-              تب‌های بچه (زیرمجموعه‌ها) و دسته‌بندی آن‌ها
+              تب‌های زیرمجموعه
             </div>
-            <p className="mt-0.5 text-xs text-ink-500 dark:text-slate-400">
-              هر تب را می‌توانید مستقیماً به زیرمجموعه یکی از تب‌های مادر منتقل کنید. سطح دسترسی اکانت‌ها همچنان فقط روی تب‌های بچه اعمال می‌شود.
-            </p>
           </div>
           {canManage && (
             <div className="flex flex-wrap items-center gap-2">

@@ -355,21 +355,6 @@ export default function UsersPage() {
 
           {!matrix ? <Loading /> : (
             <div className="space-y-4 p-4">
-              {activeRole === 'admin' && (
-                <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-xs font-medium text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
-                  نقش <b>مدیر سیستم (ادمین)</b> به‌صورت خودکار دارای تمام دسترسی‌ها (شامل تنظیمات، مدیریت تب‌ها، گزارش‌ساز و دسترسی‌ها) است.
-                </div>
-              )}
-              {activeRole === 'manager' && (
-                <div className="rounded-xl border border-brand-200 bg-brand-50/70 px-3.5 py-2.5 text-xs font-medium text-brand-900 dark:border-brand-900/50 dark:bg-brand-950/30 dark:text-brand-200">
-                  برای <b>مدیر کارخانه</b> می‌توانید دقیقاً مشخص کنید که به بخش تنظیمات، ساختار تب‌ها و طراحی ویجت‌ها دسترسی داشته باشد یا فقط در اختیار ادمین بماند.
-                </div>
-              )}
-              {(activeRole === 'operator' || activeRole === 'viewer') && (
-                <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-300">
-                  موارد تنظیمات کارخانه، ساختار تب‌ها، طراحی ویجت‌ها و مدیریت کاربران برای نقش <b>{ROLE_LABELS[activeRole]}</b> قفل و غیرفعال هستند (فقط ادمین / انتخابی برای مدیر کارخانه).
-                </div>
-              )}
               <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
                 {generalGroups.map(([group, perms]) => (
                   <div key={group} className="rounded-xl border border-ink-100 p-3 dark:border-slate-700">
@@ -420,11 +405,8 @@ export default function UsersPage() {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <h3 className="text-sm font-extrabold text-ink-800 dark:text-slate-100">
-                        دسترسی‌های اختصاصی به ازای هر تب کارخانه
+                        دسترسی‌های اختصاصی تب‌ها
                       </h3>
-                      <p className="text-[11px] text-ink-500 dark:text-slate-400">
-                        برای هر تب می‌توانید مشاهده، ثبت، ویرایش، حذف، تنظیمات نمایش، تنظیمات تب و طراحی ویجت‌ها را مستقل از سایر تب‌ها کنترل کنید.
-                      </p>
                     </div>
                     {isFullAdmin && factories.length > 0 && (
                       <select

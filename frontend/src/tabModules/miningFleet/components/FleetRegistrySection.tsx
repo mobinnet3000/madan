@@ -480,8 +480,8 @@ export default function FleetRegistrySection({
             </select>
           </div>
           <div><label className="label">تاریخ خرید / بهره‌برداری</label><JalaliDateInput value={eqForm.acquisition_date} onChange={(iso) => setEqForm({ ...eqForm, acquisition_date: iso })} /></div>
-          <div><label className="label">کد محل مصرف در مدیریت دارایی‌ها</label><input className="input font-mono" dir="ltr" value={eqForm.asset_cost_center_code} onChange={(e) => setEqForm({ ...eqForm, asset_cost_center_code: e.target.value })} placeholder="برای اتصال به خروجی انبار" /></div>
-          <div><label className="label">شناسه GPS / FMS (آماده آینده)</label><input className="input font-mono" dir="ltr" value={eqForm.external_telemetry_id} onChange={(e) => setEqForm({ ...eqForm, external_telemetry_id: e.target.value })} /></div>
+          <div><label className="label">کد محل مصرف</label><input className="input font-mono" dir="ltr" value={eqForm.asset_cost_center_code} onChange={(e) => setEqForm({ ...eqForm, asset_cost_center_code: e.target.value })} /></div>
+          <div><label className="label">شناسه GPS / FMS</label><input className="input font-mono" dir="ltr" value={eqForm.external_telemetry_id} onChange={(e) => setEqForm({ ...eqForm, external_telemetry_id: e.target.value })} /></div>
           <div className="sm:col-span-3"><label className="label">مشخصات فنی / سوابق تعمیراتی</label><textarea className="input min-h-[56px]" value={eqForm.technical_specs} onChange={(e) => setEqForm({ ...eqForm, technical_specs: e.target.value })} /></div>
         </div>
       </Modal>

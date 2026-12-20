@@ -79,14 +79,13 @@ export default function FleetDashboardSection({
             <KpiCard label="کل مواد جابه‌جاشده" value={fmtNum(k.total_material_moved)} unit="تن" sub={k.planned_tonnage > 0 ? `تحقق برنامه: ${fmtNum(k.plan_achievement_pct)}٪` : undefined} tone="emerald" icon={<Layers className="h-5 w-5" />} />
             <KpiCard label="تناژ ماده معدنی (Ore)" value={fmtNum(k.total_ore_tonnage)} unit="تن" sub={`کم‌عیار: ${fmtNum(k.low_grade_ore_tonnage)} تن`} tone="sky" icon={<Scale className="h-5 w-5" />} />
             <KpiCard label="تناژ باطله (Waste)" value={fmtNum(k.total_waste_tonnage)} unit="تن" tone="default" />
-            <KpiCard label="نسبت باطله‌برداری (Stripping Ratio)" value={k.stripping_ratio !== null ? fmtNum(k.stripping_ratio, 3) : '—'} sub="باطله ÷ ماده معدنی" tone="amber" />
+            <KpiCard label="نسبت باطله‌برداری" value={k.stripping_ratio !== null ? fmtNum(k.stripping_ratio, 3) : '—'} tone="amber" />
           </div>
 
-          {/* ردیف ۲: وضعیت ناوگان، Availability، Utilization و توقفات */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <KpiCard label="تجهیزات فعال ناوگان" value={`${fmtNum(k.active_equipment_units, 0)} / ${fmtNum(k.total_equipment_units, 0)}`} unit="دستگاه" tone="emerald" icon={<Truck className="h-5 w-5" />} />
-            <KpiCard label="دسترس‌پذیری ناوگان (Availability)" value={k.fleet_availability_pct !== null ? `${fmtNum(k.fleet_availability_pct)}٪` : '—'} sub="(برنامه‌ای − توقف) ÷ برنامه‌ای" tone="sky" icon={<Gauge className="h-5 w-5" />} />
-            <KpiCard label="بهره‌برداری مفید (Utilization)" value={k.fleet_utilization_pct !== null ? `${fmtNum(k.fleet_utilization_pct)}٪` : '—'} sub="کارکرد مفید ÷ برنامه‌ای (جدا از Availability)" tone="violet" icon={<Activity className="h-5 w-5" />} />
+            <KpiCard label="دسترس‌پذیری ناوگان" value={k.fleet_availability_pct !== null ? `${fmtNum(k.fleet_availability_pct)}٪` : '—'} tone="sky" icon={<Gauge className="h-5 w-5" />} />
+            <KpiCard label="بهره‌برداری مفید" value={k.fleet_utilization_pct !== null ? `${fmtNum(k.fleet_utilization_pct)}٪` : '—'} tone="violet" icon={<Activity className="h-5 w-5" />} />
             <KpiCard label="مجموع توقف ناوگان" value={fmtNum(k.total_equipment_downtime)} unit="ساعت" tone="rose" icon={<Clock className="h-5 w-5" />} />
           </div>
 

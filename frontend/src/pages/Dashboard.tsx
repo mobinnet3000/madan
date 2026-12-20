@@ -448,13 +448,8 @@ export default function Dashboard() {
           <div className="card-glass mx-auto max-w-2xl p-8 text-center">
             <LayoutDashboard className="mx-auto mb-3 h-10 w-10 text-[#efa73f]" />
             <h2 className="text-base font-black text-[#0f1821] dark:text-white">
-              داشبورد اختصاصی این کارخانه هنوز چیدمان نشده است
+              داشبورد این کارخانه هنوز چیدمان نشده است
             </h2>
-            <p className="mt-2 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-              {canManage
-                ? 'از دکمه «مدیریت و چینش داشبورد» می‌توانید نمودارها و جداول گزارش‌ساز بخش‌های مختلف را برای اکانت‌های این کارخانه روی صفحه اصلی قرار دهید.'
-                : 'می‌توانید از منوی بالا وارد بخش‌های عملیاتی زیر شوید.'}
-            </p>
             {canManage && (
               <div className="mt-4 flex justify-center">
                 <button
@@ -585,7 +580,7 @@ export default function Dashboard() {
             </select>
             {reports.length === 0 && (
               <p className="mt-1 text-[11px] text-amber-600">
-                هنوز گزارشی در تب‌ها یا توقفات طراحی نشده است. ابتدا در یکی از تب‌ها وارد «گزارش‌ساز» شوید و یک ویجت بسازید.
+                گزارشی تعریف نشده است.
               </p>
             )}
           </div>

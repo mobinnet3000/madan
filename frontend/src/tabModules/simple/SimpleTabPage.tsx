@@ -1,5 +1,5 @@
 import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Plus, Pencil, Trash2, X, Filter, Loader2, Layers, BarChart3, ListChecks, Download, FileText, FileSpreadsheet, FileJson, Globe, ChevronDown, ChevronUp, Activity, Settings2, TableProperties, SlidersHorizontal, LayoutDashboard, Search, Table2, LayoutList, HelpCircle, Lock, RefreshCw } from 'lucide-react'
+import { Plus, Pencil, Trash2, X, Filter, Loader2, Layers, BarChart3, ListChecks, Download, FileText, FileSpreadsheet, FileJson, Globe, ChevronDown, ChevronUp, Activity, Settings2, TableProperties, SlidersHorizontal, LayoutDashboard, Search, Table2, LayoutList, HelpCircle, Lock, RefreshCw, History, CheckSquare } from 'lucide-react'
 import TabReportPanel from '../../components/factoryTabs/TabReportPanel'
 import { tabIcon } from '../../utils/tabIcons'
 import { TabRecordForm, type TabFormState } from '../../components/factoryTabs/TabRecordForm'
@@ -19,11 +19,13 @@ const TabSettingsPanel = lazy(() => import('../../components/factoryTabs/TabSett
 const PdfReportExportModal = lazy(() => import('../../components/reports/PdfReportExportModal'))
 const ReportBuilderPanel = lazy(() => import('../../components/factoryTabs/ReportBuilderPanel'))
 const BulkRecordModal = lazy(() => import('../../components/factoryTabs/BulkRecordModal'))
+const BulkBatchesModal = lazy(() => import('../../components/factoryTabs/BulkBatchesModal'))
 import { useFactory } from '../../store/FactoryContext'
 import { useAuth } from '../../store/AuthContext'
 import { hasPerm, hasTabPerm } from '../../constants'
 import { useToast } from '../../components/ui/Toast'
 import {
+  bulkDeleteFactoryTabRecords,
   bulkRecomputeTabRecords,
   createFactoryTabRecord,
   deleteFactoryTabRecord,
@@ -32,6 +34,7 @@ import {
   getFactoryTabRecords,
   getFactoryTabReports,
   getFactoryTabSchema,
+  getMatchingFactoryTabRecordIds,
   invalidateFactoryTabSchema,
   runFactoryTabReport,
   updateFactoryTabRecord,
@@ -76,6 +79,7 @@ export default function SimpleTabPage({ tab: selectedTab }: TabModuleProps) {
   const canCreate = Boolean(isAdmin || hasTabPerm(perms, selectedTab?.id, 'create'))
   const canEdit = Boolean(isAdmin || hasTabPerm(perms, selectedTab?.id, 'edit'))
   const canDelete = Boolean(isAdmin || hasTabPerm(perms, selectedTab?.id, 'delete'))
+  const canSelect = Boolean(canEdit || canDelete)
   const canBulk = Boolean(isAdmin || hasTabPerm(perms, selectedTab?.id, 'bulk'))
   const canExport = Boolean(isAdmin || hasPerm(perms, 'reports.export'))
   const isDaily = selectedTab?.record_type === 'daily'
@@ -110,6 +114,11 @@ export default function SimpleTabPage({ tab: selectedTab }: TabModuleProps) {
   const [pdfPrepared, setPdfPrepared] = useState<{ columns: string[]; rows: Record<string, string | number>[]; totalCount: number }>({ columns: [], rows: [], totalCount: 0 })
   const [tabSchema, setTabSchema] = useState<FactoryTabSchema | null>(null)
   const [bulkModalOpen, setBulkModalOpen] = useState(false)
+  const [bulkBatchesOpen, setBulkBatchesOpen] = useState(false)
+  const [selectingAllMatching, setSelectingAllMatching] = useState(false)
+  const [selectingDayDate, setSelectingDayDate] = useState<string | null>(null)
+  const [bulkDeleteConfirmOpen, setBulkDeleteConfirmOpen] = useState(false)
+  const [bulkDeleting, setBulkDeleting] = useState(false)
   const [customAggModes, setCustomAggModes] = useState<Record<string, AggregationMode>>({})
   const [viewSettings, setViewSettings] = useState<TabViewSettings>(DEFAULT_TAB_VIEW_SETTINGS)
   const [viewSettingsOpen, setViewSettingsOpen] = useState(false)
@@ -158,6 +167,10 @@ export default function SimpleTabPage({ tab: selectedTab }: TabModuleProps) {
     setViewSettings(loadTabViewSettings(activeTabId))
     setSelectedRecordIds([])
   }, [activeTabId])
+
+  useEffect(() => {
+    setSelectedRecordIds([])
+  }, [filters, debouncedSearch, searchField, activeTabId])
 
   const updateViewSettings = useCallback((updater: (prev: TabViewSettings) => TabViewSettings) => {
     setViewSettings((prev) => {
@@ -575,6 +588,83 @@ export default function SimpleTabPage({ tab: selectedTab }: TabModuleProps) {
     if (confirmId == null) return
     try { await deleteFactoryTabRecord(confirmId); notify('رکورد حذف شد'); setConfirmId(null); onSaved() }
     catch (e: unknown) { notify(e instanceof Error ? e.message : 'خطا در حذف', 'error') }
+  }
+
+  const handleSelectAllMatching = async () => {
+    if (!activeTabId) return
+    if (selectedRecordIds.length > 0 && selectedRecordIds.length >= totalRecordsCount) {
+      setSelectedRecordIds([])
+      return
+    }
+    setSelectingAllMatching(true)
+    try {
+      const res = await getMatchingFactoryTabRecordIds({
+        ...filters,
+        tab: Number(activeTabId),
+        ordering: viewSettings.sortOrder,
+        search: debouncedSearch || undefined,
+        search_field: searchField !== 'all' ? searchField : undefined,
+      })
+      setSelectedRecordIds(res.ids || [])
+    } catch (e: unknown) {
+      notify(e instanceof Error ? e.message : 'خطا در انتخاب رکوردها', 'error')
+    } finally {
+      setSelectingAllMatching(false)
+    }
+  }
+
+  const handleToggleDaySelection = async (dateStr: string) => {
+    if (!activeTabId) return
+    const cached = dayChildren[dateStr]
+    let dayIds: number[] = []
+    if (cached && cached.items.length === cached.count && cached.count > 0) {
+      dayIds = cached.items.map((r) => r.id)
+    } else {
+      setSelectingDayDate(dateStr)
+      try {
+        const res = await getMatchingFactoryTabRecordIds({
+          ...filters,
+          tab: Number(activeTabId),
+          date_from: dateStr,
+          date_to: dateStr,
+          ordering: viewSettings.sortOrder,
+          search: debouncedSearch || undefined,
+          search_field: searchField !== 'all' ? searchField : undefined,
+        })
+        dayIds = res.ids || []
+      } catch (e: unknown) {
+        notify(e instanceof Error ? e.message : 'خطا در انتخاب رکوردهای این روز', 'error')
+        return
+      } finally {
+        setSelectingDayDate(null)
+      }
+    }
+    if (!dayIds.length) return
+    setSelectedRecordIds((prev) => {
+      const prevSet = new Set(prev)
+      const allSelected = dayIds.every((id) => prevSet.has(id))
+      if (allSelected) {
+        const daySet = new Set(dayIds)
+        return prev.filter((id) => !daySet.has(id))
+      }
+      return Array.from(new Set([...prev, ...dayIds]))
+    })
+  }
+
+  const handleConfirmBulkDelete = async () => {
+    if (!selectedTab || selectedRecordIds.length === 0) return
+    setBulkDeleting(true)
+    try {
+      const res = await bulkDeleteFactoryTabRecords(selectedTab.id, selectedRecordIds)
+      notify(`${formatNumber(res.deleted_count)} رکورد حذف شد`)
+      setSelectedRecordIds([])
+      setBulkDeleteConfirmOpen(false)
+      onSaved()
+    } catch (e: unknown) {
+      notify(e instanceof Error ? e.message : 'خطا در حذف گروهی', 'error')
+    } finally {
+      setBulkDeleting(false)
+    }
   }
 
   const setFilter = (k: keyof FactoryTabRecordFilters, v: string) => { setPage(1); setFilters((prev) => ({ ...prev, [k]: v === '' ? undefined : (v as never) })) }
@@ -1028,6 +1118,16 @@ export default function SimpleTabPage({ tab: selectedTab }: TabModuleProps) {
                 )}
               </button>
             )}
+            {tab === 'records' && (canDelete || canBulk || canManage) && selectedTab && (
+              <button
+                type="button"
+                className="btn-secondary !h-9 !px-3.5 !text-xs font-bold shadow-sm"
+                onClick={() => setBulkBatchesOpen(true)}
+              >
+                <History className="h-4 w-4" />
+                سوابق ورود گروهی
+              </button>
+            )}
             {tab === 'records' && (canBulk || canManage) && selectedTab && (
               <button
                 className="btn-secondary !h-9 !px-3.5 !text-xs font-bold shadow-sm"
@@ -1328,6 +1428,30 @@ export default function SimpleTabPage({ tab: selectedTab }: TabModuleProps) {
                             : `${formatNumber(sorted.length)} از ${formatNumber(totalRecordsCount)} رکورد`}
                         </span>
 
+                        {canSelect && totalRecordsCount > 0 && (
+                          <button
+                            type="button"
+                            disabled={selectingAllMatching}
+                            onClick={handleSelectAllMatching}
+                            className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-bold transition ${
+                              selectedRecordIds.length > 0 && selectedRecordIds.length >= totalRecordsCount
+                                ? 'border-brand-500 bg-brand-50 text-brand-700 dark:border-brand-400 dark:bg-brand-950/40 dark:text-brand-300'
+                                : 'border-ink-200 bg-white text-ink-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+                            }`}
+                          >
+                            {selectingAllMatching ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <CheckSquare className="h-3.5 w-3.5" />
+                            )}
+                            <span>
+                              {selectedRecordIds.length > 0 && selectedRecordIds.length >= totalRecordsCount
+                                ? 'لغو انتخاب همه'
+                                : `انتخاب همه (${formatNumber(totalRecordsCount)})`}
+                            </span>
+                          </button>
+                        )}
+
                         {viewSettings.showSearchBox && (
                           <div className="relative flex flex-wrap items-center gap-1.5">
                             <select
@@ -1471,25 +1595,51 @@ export default function SimpleTabPage({ tab: selectedTab }: TabModuleProps) {
                       </div>
                     )}
 
-                    {canEdit && selectedRecordIds.length > 0 && (
+                    {canSelect && selectedRecordIds.length > 0 && (
                       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-brand-200 bg-brand-50/80 px-4 py-2 text-xs dark:border-brand-900/40 dark:bg-brand-950/30">
-                        <span className="font-bold text-brand-800 dark:text-brand-200">
-                          {formatNumber(selectedRecordIds.length)} رکورد انتخاب شده
-                        </span>
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setRecomputeMode('selected')
-                              setRecomputeDateFrom(filters.date_from || '')
-                              setRecomputeDateTo(filters.date_to || '')
-                              setRecomputeOpen(true)
-                            }}
-                            className="btn-primary !h-7 !px-3 !text-[11px] font-bold"
-                          >
-                            <RefreshCw className="h-3.5 w-3.5" />
-                            بروزرسانی انتخاب‌شده‌ها
-                          </button>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-bold text-brand-800 dark:text-brand-200">
+                            {formatNumber(selectedRecordIds.length)} رکورد انتخاب شده
+                          </span>
+                          {totalRecordsCount > selectedRecordIds.length && (
+                            <button
+                              type="button"
+                              disabled={selectingAllMatching}
+                              onClick={handleSelectAllMatching}
+                              className="rounded-lg bg-white/90 px-2.5 py-1 text-[11px] font-bold text-brand-700 ring-1 ring-brand-200 transition hover:bg-white dark:bg-slate-900 dark:text-brand-300 dark:ring-brand-800"
+                            >
+                              {selectingAllMatching
+                                ? 'در حال انتخاب...'
+                                : `انتخاب همه ${formatNumber(totalRecordsCount)} رکورد این بازه`}
+                            </button>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {canEdit && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRecomputeMode('selected')
+                                setRecomputeDateFrom(filters.date_from || '')
+                                setRecomputeDateTo(filters.date_to || '')
+                                setRecomputeOpen(true)
+                              }}
+                              className="btn-primary !h-7 !px-3 !text-[11px] font-bold"
+                            >
+                              <RefreshCw className="h-3.5 w-3.5" />
+                              بروزرسانی انتخاب‌شده‌ها
+                            </button>
+                          )}
+                          {canDelete && (
+                            <button
+                              type="button"
+                              onClick={() => setBulkDeleteConfirmOpen(true)}
+                              className="btn-danger !h-7 !px-3 !text-[11px] font-bold"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              حذف انتخاب‌شده‌ها ({formatNumber(selectedRecordIds.length)})
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => setSelectedRecordIds([])}
@@ -1516,7 +1666,7 @@ export default function SimpleTabPage({ tab: selectedTab }: TabModuleProps) {
                         <table className="w-full text-sm">
                           <thead>
                             <tr className="border-b border-ink-100 bg-ink-50/60 text-right text-xs text-ink-500 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-400">
-                              {canEdit && (
+                              {canSelect && (
                                 <th className="w-9 px-3 py-3 text-center">
                                   <input
                                     type="checkbox"
@@ -1531,7 +1681,7 @@ export default function SimpleTabPage({ tab: selectedTab }: TabModuleProps) {
                                         setSelectedRecordIds((prev) => prev.filter((id) => !pageSet.has(id)))
                                       }
                                     }}
-                                    title="انتخاب همه رکوردهای این صفحه"
+                                    title="انتخاب این صفحه"
                                   />
                                 </th>
                               )}
@@ -1563,7 +1713,7 @@ export default function SimpleTabPage({ tab: selectedTab }: TabModuleProps) {
                                 key={p.id}
                                 className="bg-white/80 transition hover:bg-brand-50/30 dark:bg-slate-900/60 dark:hover:bg-slate-800/50"
                               >
-                                {canEdit && (
+                                {canSelect && (
                                   <td className="w-9 px-3 py-2.5 text-center">
                                     <input
                                       type="checkbox"
@@ -1714,6 +1864,29 @@ export default function SimpleTabPage({ tab: selectedTab }: TabModuleProps) {
                                   >
                                     <td className="px-4 py-3 text-ink-800 dark:text-slate-100">
                                       <div className="flex items-center gap-2">
+                                        {canSelect && (
+                                          <span
+                                            className="inline-flex items-center"
+                                            onClick={(e) => e.stopPropagation()}
+                                          >
+                                            {selectingDayDate === g.date ? (
+                                              <Loader2 className="h-4 w-4 animate-spin text-brand-600" />
+                                            ) : (
+                                              <input
+                                                type="checkbox"
+                                                className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500 cursor-pointer"
+                                                checked={
+                                                  (selectedRecordIds.length > 0 && selectedRecordIds.length >= totalRecordsCount) ||
+                                                  (dayRows.length > 0 &&
+                                                    dayRows.length === dayTotal &&
+                                                    dayRows.every((r) => selectedRecordIds.includes(r.id)))
+                                                }
+                                                onChange={() => handleToggleDaySelection(g.date)}
+                                                title="انتخاب رکوردهای این روز"
+                                              />
+                                            )}
+                                          </span>
+                                        )}
                                         <span className="flex h-6 w-6 items-center justify-center rounded-md bg-white text-ink-600 shadow-xs transition group-hover:bg-brand-100 group-hover:text-brand-700 dark:bg-slate-700 dark:text-slate-200">
                                           {isExpanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
                                         </span>
@@ -1838,7 +2011,7 @@ export default function SimpleTabPage({ tab: selectedTab }: TabModuleProps) {
                                     >
                                       <td className="pr-10 pl-4 py-2.5 text-xs text-ink-600 dark:text-slate-300">
                                         <div className="flex items-center gap-2">
-                                          {canEdit && (
+                                          {canSelect && (
                                             <input
                                               type="checkbox"
                                               className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500 cursor-pointer"
@@ -2026,6 +2199,27 @@ export default function SimpleTabPage({ tab: selectedTab }: TabModuleProps) {
         <p className="text-sm text-ink-700 dark:text-slate-300">آیا از حذف این رکورد اطمینان دارید؟</p>
       </Modal>
 
+      <Modal
+        open={bulkDeleteConfirmOpen}
+        onClose={() => { if (!bulkDeleting) setBulkDeleteConfirmOpen(false) }}
+        title="حذف گروهی رکوردها"
+        footer={
+          <>
+            <button type="button" className="btn-ghost" disabled={bulkDeleting} onClick={() => setBulkDeleteConfirmOpen(false)}>
+              انصراف
+            </button>
+            <button type="button" className="btn-danger" disabled={bulkDeleting} onClick={handleConfirmBulkDelete}>
+              {bulkDeleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+              حذف قطعی
+            </button>
+          </>
+        }
+      >
+        <p className="text-sm text-ink-700 dark:text-slate-300">
+          آیا از حذف <b>{formatNumber(selectedRecordIds.length)}</b> رکورد انتخاب‌شده اطمینان دارید؟
+        </p>
+      </Modal>
+
       {bulkModalOpen && selectedTab && (
         <Suspense fallback={null}>
           <BulkRecordModal
@@ -2034,6 +2228,19 @@ export default function SimpleTabPage({ tab: selectedTab }: TabModuleProps) {
             tab={selectedTab}
             schema={tabSchema}
             onSuccess={onSaved}
+          />
+        </Suspense>
+      )}
+
+      {bulkBatchesOpen && selectedTab && (
+        <Suspense fallback={null}>
+          <BulkBatchesModal
+            open={bulkBatchesOpen}
+            onClose={() => setBulkBatchesOpen(false)}
+            tabId={selectedTab.id}
+            tabName={selectedTab.name}
+            canDelete={canDelete}
+            onDeleted={onSaved}
           />
         </Suspense>
       )}

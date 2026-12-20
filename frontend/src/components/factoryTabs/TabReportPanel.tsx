@@ -151,10 +151,7 @@ export default function TabReportPanel({
         <div className="card p-8 text-center space-y-3 dark:border-slate-800">
           <LayoutDashboard className="mx-auto h-10 w-10 text-slate-400" />
           <p className="font-semibold text-ink-700 dark:text-slate-200">
-            برای این گزارش هنوز ویجتی (شاخص KPI، نمودار یا جدول) تعریف نشده است.
-          </p>
-          <p className="text-xs text-ink-400 dark:text-slate-400">
-            با افزودن ویجت، خلاصه عملکرد، روندها و جداول آماری به صورت خودکار در این صفحه نمایش داده می‌شوند.
+            ویجتی برای این گزارش تعریف نشده است.
           </p>
           {onManageWidgets && (
             <div className="pt-2">

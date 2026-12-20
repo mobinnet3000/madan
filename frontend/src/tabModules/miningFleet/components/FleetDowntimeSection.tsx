@@ -178,8 +178,8 @@ export default function FleetDowntimeSection({
             <KpiCard label="کل توقفات تفکیک‌شده" value={fmtNum(s.categorized_downtime_hours)} unit="ساعت" sub={`${fmtNum(s.incidents_count, 0)} رخداد`} tone="rose" icon={<Clock className="h-5 w-5" />} />
             <KpiCard label="توقف غیربرنامه‌ای" value={fmtNum(s.unplanned_downtime_hours)} unit="ساعت" tone="amber" icon={<AlertTriangle className="h-5 w-5" />} />
             <KpiCard label="تعمیرات برنامه‌ریزی‌شده" value={fmtNum(s.planned_downtime_hours)} unit="ساعت" tone="emerald" />
-            <KpiCard label="Availability ناوگان" value={s.fleet_availability_pct != null ? `${fmtNum(s.fleet_availability_pct)}٪` : '—'} sub="شاخص مستقل دسترس‌پذیری" tone="sky" />
-            <KpiCard label="Utilization ناوگان" value={s.fleet_utilization_pct != null ? `${fmtNum(s.fleet_utilization_pct)}٪` : '—'} sub="شاخص مستقل بهره‌برداری" tone="violet" />
+            <KpiCard label="دسترس‌پذیری ناوگان" value={s.fleet_availability_pct != null ? `${fmtNum(s.fleet_availability_pct)}٪` : '—'} tone="sky" />
+            <KpiCard label="بهره‌برداری ناوگان" value={s.fleet_utilization_pct != null ? `${fmtNum(s.fleet_utilization_pct)}٪` : '—'} tone="violet" />
           </div>
 
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
