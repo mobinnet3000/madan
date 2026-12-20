@@ -4,6 +4,6 @@ deployment:
     - export DJANGO_ENV=production
     - export PYTHONIOENCODING=utf-8
     - export DEPLOYPATH="${PWD}"
-    - '[ -f "$DEPLOYPATH/deploy.sh" ] || DEPLOYPATH="$HOME/mback.ba3tani.ir"'
+    - '[ -f "$DEPLOYPATH/deploy.sh" ] || DEPLOYPATH="$HOME/app.madan.co.ir"'
     - '[ -f "$DEPLOYPATH/deploy.sh" ] || DEPLOYPATH="$HOME/madan"'
     - cd "$DEPLOYPATH" && bash deploy.sh 2>&1 || true

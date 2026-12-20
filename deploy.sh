@@ -14,7 +14,7 @@ if [ -n "${VIRTUAL_ENV:-}" ] && [ -x "$VIRTUAL_ENV/bin/python" ]; then
 else
   for candidate in \
     "$HOME/virtualenv/$(basename "$ROOT_DIR")/"*/bin/python \
-    "$HOME/virtualenv/mback.ba3tani.ir/"*/bin/python \
+    "$HOME/virtualenv/app.madan.co.ir/"*/bin/python \
     "$HOME/virtualenv/madan/"*/bin/python \
     "$HOME/virtualenv/"*/bin/python \
     "$ROOT_DIR/venv/bin/python" \
@@ -57,4 +57,4 @@ fi
 echo "==> Restarting Passenger..."
 touch "$ROOT_DIR/tmp/restart.txt"
 
-echo "==> Deployment finished successfully on mback.ba3tani.ir!"
+echo "==> Deployment finished successfully on app.madan.co.ir!"

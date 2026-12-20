@@ -42,7 +42,7 @@ jobs:
           port: ${{ secrets.FTP_PORT || 21 }}
           protocol: ftps
           local-dir: ./frontend/dist/
-          server-dir: /madan.ba3tani.ir/
+          server-dir: /app.madan.co.ir/
           dry-run: false
           exclude: |
             **/.git*
@@ -60,12 +60,12 @@ jobs:
             exit 0
           fi
           set -e
-          resp=$(curl -sk -u "$CPANEL_USER:$CPANEL_TOKEN" "https://$CPANEL_HOST:2083/execute/VersionControl/update?repository_root=%2Fhome%2F$CPANEL_USER%2Fmback.ba3tani.ir")
+          resp=$(curl -sk -u "$CPANEL_USER:$CPANEL_TOKEN" "https://$CPANEL_HOST:2083/execute/VersionControl/update?repository_root=%2Fhome%2F$CPANEL_USER%2Fapp.madan.co.ir")
           echo "$resp"
           echo "$resp" | grep -q '"status": *1' || { echo "::warning::cPanel pull may have failed — check response above."; exit 0; }
 
       - name: Post-deploy reminder
         if: always()
         run: |
-          echo "Frontend: uploaded to /madan.ba3tani.ir/ (dist + .htaccess)"
+          echo "Frontend: uploaded to /app.madan.co.ir/ (dist + .htaccess)"
           echo "Backend: pulled via cPanel Git — if models changed, run on server: python backend/manage.py migrate && python backend/manage.py collectstatic --noinput && restart Passenger"
